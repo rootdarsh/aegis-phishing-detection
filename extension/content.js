@@ -6,7 +6,17 @@
   }
 
   const API_URL = "http://127.0.0.1:8000/scan-batch";
+  const DEEP_SCAN_URL = "http://127.0.0.1:8000/scan";
   const scanCache = new Map();
+  const bypassUrls = new Set();
+
+  function escHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
   function getOrCreateGlobalTooltip() {
     let tooltip = document.getElementById("aegis-global-tooltip");
@@ -167,12 +177,12 @@
       tooltip.innerHTML = `
         <div class="aegis-tooltip-title">🛡️ AEGIS Threat Assessment</div>
         <div class="aegis-tooltip-verdict">
-          <strong>Verdict:</strong> ${result.verdict} &nbsp;|&nbsp; <strong>Risk:</strong> ${result.risk_score}/100
+          <strong>Verdict:</strong> ${escHtml(result.verdict)} &nbsp;|&nbsp; <strong>Risk:</strong> ${escHtml(result.risk_score)}/100
         </div>
         <div class="aegis-tooltip-reasons">
           <strong>Detected Factors:</strong>
           <ul>
-            ${(result.reasons || []).map(r => `<li>${r}</li>`).join("")}
+            ${(result.reasons || []).map(r => `<li>${escHtml(r)}</li>`).join("")}
           </ul>
         </div>
       `;
@@ -215,8 +225,104 @@
     });
   }
 
+  function openQuarantineModal(targetUrl, initialResult) {
+    const existing = document.getElementById("aegis-quarantine-overlay");
+    if (existing) existing.remove();
+
+    const overlay = document.createElement("div");
+    overlay.id = "aegis-quarantine-overlay";
+
+    const renderBody = (res, isDeepLoading) => {
+      const impDomain =
+        res?.impersonation?.official_domain ||
+        res?.network_layers?.layer7_redirect?.visual_brand_clone?.official_domain ||
+        "";
+      const net = res?.network_layers || {};
+      const rdapDays = net?.layer5_rdap?.domain_age_days;
+      const sslIssuer = net?.layer6_ssl?.issuer;
+      const statusNote = isDeepLoading
+        ? "⏳ Running live Layers 5–7 verification (RDAP age, SSL/TLS chain, Redirects)..."
+        : `✅ 7-Layer Audit Complete • RDAP Age: ${rdapDays != null ? rdapDays + " days" : "Unavailable"} • TLS CA: ${escHtml(sslIssuer || "Unverified")}`;
+
+      overlay.innerHTML = `
+        <div class="aegis-q-card">
+          <div class="aegis-q-header">
+            <div style="font-size:17px;font-weight:800;color:#f8fafc;">🛡️ AEGIS Click-Intercept Quarantine</div>
+            <span class="aegis-q-badge">${escHtml(res.verdict || "Dangerous").toUpperCase()} • ${escHtml(res.risk_score || 0)}/100</span>
+          </div>
+          <div style="font-size:12.5px;color:#94a3b8;margin-bottom:6px;">Navigation paused to protect your credentials. Blocked target URL:</div>
+          <div class="aegis-q-url">${escHtml(targetUrl)}</div>
+          <div style="font-size:11.5px;color:#38bdf8;margin-bottom:8px;">${statusNote}</div>
+          <div style="font-size:12px;font-weight:700;color:#e2e8f0;">Threat Assessment Findings:</div>
+          <ul class="aegis-q-reasons">
+            ${(res.reasons || []).map(r => `<li>${escHtml(r)}</li>`).join("")}
+          </ul>
+          <div class="aegis-q-actions">
+            <button type="button" id="aegis-q-stay-safe" class="aegis-q-btn-safe">🛡️ Back to Safety</button>
+            ${impDomain ? `<button type="button" id="aegis-q-official" class="aegis-q-btn-redirect">🌐 Visit Official ${escHtml(impDomain)}</button>` : ""}
+            <button type="button" id="aegis-q-bypass" class="aegis-q-btn-bypass">Proceed anyway (Unsafe)</button>
+          </div>
+        </div>
+      `;
+
+      overlay.querySelector("#aegis-q-stay-safe")?.addEventListener("click", () => overlay.remove());
+      overlay.querySelector("#aegis-q-official")?.addEventListener("click", () => {
+        overlay.remove();
+        window.open(`https://www.${impDomain}`, "_blank", "noopener,noreferrer");
+      });
+      overlay.querySelector("#aegis-q-bypass")?.addEventListener("click", () => {
+        bypassUrls.add(targetUrl);
+        overlay.remove();
+        window.location.href = targetUrl;
+      });
+    };
+
+    renderBody(initialResult, true);
+    document.body.appendChild(overlay);
+
+    // Trigger live 7-Layer audit while user sees the quarantine screen
+    fetch(DEEP_SCAN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: targetUrl, source: "chrome_quarantine_shield", deep: true })
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(deepRes => {
+        if (deepRes && document.getElementById("aegis-quarantine-overlay")) {
+          scanCache.set(targetUrl, deepRes);
+          renderBody(deepRes, false);
+        }
+      })
+      .catch(() => {
+        if (document.getElementById("aegis-quarantine-overlay")) {
+          renderBody(initialResult, false);
+        }
+      });
+  }
+
+  // Capture-phase click interceptor for links flagged Dangerous
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#aegis-quarantine-overlay") || e.target.closest(".aegis-badge")) {
+      return;
+    }
+    const anchor = e.target.closest("a[data-aegis-verdict='Dangerous']");
+    if (!anchor) return;
+    const targetUrl = anchor.dataset.aegisUrl || anchor.href;
+    if (!targetUrl || bypassUrls.has(targetUrl)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const cached = scanCache.get(targetUrl) || { url: targetUrl, verdict: "Dangerous", risk_score: 75, reasons: [] };
+    openQuarantineModal(targetUrl, cached);
+  }, true);
+
   function applyHighlight(item, result) {
     const verdictClass = result.verdict.toLowerCase();
+    if (item.anchor) {
+      item.anchor.dataset.aegisVerdict = result.verdict;
+      item.anchor.dataset.aegisUrl = result.url;
+    }
 
     // 1. VIDEO & IMAGE THUMBNAILS: Glowing Frame + Top-Left Frosted Glass Chip + Full Card Hover
     if (item.type === "thumbnail") {

@@ -1,0 +1,34 @@
+{
+    "paypal": {
+        "official_domain": "paypal.com",
+        "dhash": "30686860e8c0e230"
+    },
+    "google": {
+        "official_domain": "google.com",
+        "dhash": "1070c9989ccc7112"
+    },
+    "microsoft": {
+        "official_domain": "microsoft.com",
+        "dhash": "0c0c0c0c2c2c2c2c"
+    },
+    "apple": {
+        "official_domain": "apple.com",
+        "dhash": "e49a7961617982e0"
+    },
+    "amazon": {
+        "official_domain": "amazon.com",
+        "dhash": "c4a28c71078cb2d4"
+    },
+    "github": {
+        "official_domain": "github.com",
+        "dhash": "f0e8b20f138e8ccc"
+    },
+    "netflix": {
+        "official_domain": "netflix.com",
+        "dhash": "ccecece8e8c8c8cc"
+    },
+    "hdfc": {
+        "official_domain": "hdfcbank.com",
+        "dhash": "cc8e333333330f8e"
+    }
+}

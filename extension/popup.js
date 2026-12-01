@@ -52,15 +52,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       const resp = await fetch(`${API_BASE}/scan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: currentTabUrl, source: "chrome_extension_popup" })
+        body: JSON.stringify({ url: currentTabUrl, source: "chrome_extension_popup", deep: true })
       });
 
       if (resp.ok) {
         const data = await resp.json();
         resultBox.style.display = "block";
         resultBox.className = `result-card result-${data.verdict.toLowerCase()}`;
-        verdictEl.textContent = `Verdict: ${data.verdict.toUpperCase()}`;
-        scoreEl.textContent = `Threat Risk Score: ${data.risk_score} / 100`;
+        verdictEl.textContent = `Verdict: ${data.verdict.toUpperCase()} (${data.scan_mode === "full_7_layer" ? "7-Layer Scan" : "Fast Scan"})`;
+        scoreEl.textContent = `Threat Risk Score: ${data.risk_score} / 100 • ${data.latency_ms || 0} ms`;
 
         const reasonsHtml = (data.reasons || [])
           .map(r => `• ${r}`)
