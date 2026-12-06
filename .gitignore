@@ -24,3 +24,6 @@ Thumbs.db
 
 #graphify
 graphify-out/
+
+# GSD Planning
+.planning/
