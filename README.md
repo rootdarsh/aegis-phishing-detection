@@ -32,8 +32,8 @@ Traditional browser defenses rely heavily on centralized blocklists that can lag
               ├── Layer 2: Global Sovereign Authority, Asymmetric Tranco Top-1M Rep & Brand Hunter
               ├── Layer 3: 2-Level OOF Stacking Ensemble (HGB + RF + MLP + Platform-Neutral TF-IDF)
               ├── Layer 4: Per-URL Counterfactual Feature & N-Gram Explainability (XAI)
-              ├── Layer 5: Live RDAP / WHOIS Domain Registration Age Lookup (Tiered 1y / 3y / 5y+)
-              ├── Layer 6: Live SSL / TLS Certificate Chain & Enterprise CA Audit
+              ├── Layer 5: Live RDAP / WHOIS Domain Age & Enterprise Registrar Lookup (Tiered 1y / 3y / 5y+)
+              ├── Layer 6: Live SSL / TLS Certificate Chain, Enterprise CA & OV/EV Org Proof
               ├── Layer 7: Multi-Hop Redirect Unfurler, HTML/Static PDF Check & CV Favicon dHash
               ├── + Multi-Modal: OpenCV QR "Quishing" Decoder & Bait Message Analyzer
               └── + Threat Intel: Concurrent Lookalike Domain DNS Radar
@@ -63,19 +63,19 @@ Traditional browser defenses rely heavily on centralized blocklists that can lag
 
 ## 🔬 Real-World Dataset & Empirical Model Benchmarks
 
-Trained and evaluated on **27,539 deduplicated real-world URLs** (`15,357` legitimate + `12,182` phishing, balanced across cloud hosting and `.org`/query-parameterized portals) curated from HuggingFace `pirocheto/phishing-url` (`11,429`), `faizann24` (`7,966` + `2,100` cloud legit + `500` `.org`/query portals), **Tranco Top 1M** (`2,798`), **PhiUSIIL** phishing (`2,196`), live **OpenPhish** feeds (`300`), and **GitHub** cloud-hosted legit URLs (`250`) (`80/20` stratified split: `22,031` train / `5,508` held-out test; `0.1348 ms/URL` feature extraction).
+Trained and evaluated on **27,975 deduplicated real-world URLs** (`15,797` legitimate + `12,178` phishing, balanced across cloud hosting, `.org`/query portals, and editorial brand mentions) curated from HuggingFace `pirocheto/phishing-url` (`11,429`), `faizann24` (`7,954` + `2,350` cloud legit + `500` `.org`/query + `196` brand articles), **Tranco Top 1M** (`2,800`), **PhiUSIIL** phishing (`2,196`), live **OpenPhish** feeds (`300`), and **GitHub** cloud-hosted legit URLs (`250`) (`80/20` stratified split: `22,380` train / `5,595` held-out test; `0.1378 ms/URL` feature extraction).
 
 | Model | Test Accuracy | Precision | Recall | F1-Score | Test ROC-AUC | 5-Fold CV AUC | Inference (ms/URL) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression (38 Lexical) | 77.67% | 80.09% | 65.89% | 72.30% | 0.8549 | 0.8534 | 0.0005 ms |
-| Neural Network MLP (38 Lexical) | 87.98% | 86.23% | 86.66% | 86.45% | 0.9512 | 0.9450 | 0.0012 ms |
-| Random Forest (38 Lexical) | 88.96% | 87.89% | 87.03% | 87.46% | 0.9581 | 0.9531 | 0.0530 ms |
-| HistGradientBoosting (38 Lexical) | 89.27% | 88.65% | 86.86% | 87.75% | 0.9610 | 0.9549 | 0.0066 ms |
-| Multi-View TF-IDF (Host+Path+Word) | 92.45% | 92.87% | 89.82% | 91.32% | 0.9790 | 0.9756 | 0.1485 ms |
-| **AEGIS 2-Level Stacking Ensemble** | **94.99%** | **93.80%** | **94.95%** | **94.37%** | **0.9877** | **0.9844** | **0.2046 ms** |
+| Logistic Regression (38 Lexical) | 78.18% | 80.15% | 66.30% | 72.57% | 0.8591 | 0.8577 | 0.0004 ms |
+| Neural Network MLP (38 Lexical) | 89.04% | 89.00% | 85.39% | 87.16% | 0.9555 | 0.9480 | 0.0015 ms |
+| Random Forest (38 Lexical) | 89.10% | 87.98% | 86.82% | 87.40% | 0.9592 | 0.9535 | 0.0515 ms |
+| HistGradientBoosting (38 Lexical) | 89.62% | 88.66% | 87.32% | 87.98% | 0.9622 | 0.9566 | 0.0058 ms |
+| Multi-View TF-IDF (Host+Path+Word) | 92.10% | 92.21% | 89.41% | 90.79% | 0.9782 | 0.9764 | 0.1335 ms |
+| **AEGIS 2-Level Stacking Ensemble** | **94.94%** | **95.02%** | **93.27%** | **94.14%** | **0.9870** | **0.9851** | **0.1872 ms** |
 
-- **Held-Out Confusion Matrix (`5,508` Test URLs):** Pure ML Stacking Ensemble `[[2919, 153], [123, 2313]]` (`0.44` calibrated threshold); End-to-End Fast Pipeline (with Layer 2 Sovereign Authority + Asymmetric Tranco Reputation at `< 42` Safe) achieves **`95.04%` accuracy (`94.38%` precision / `94.42%` recall, `[[2935, 137], [136, 2300]]`)**.
-- **Top Predictive Lexical Features (Permutation Importance):** `count_slash`, `path_length`, `longest_token_len`, `digit_ratio`, `count_dots`, `has_www`, `suspicious_word_count`, and `has_https`.
+- **Held-Out Confusion Matrix (`5,595` Test URLs):** Pure ML Stacking Ensemble `[[3040, 119], [164, 2272]]` (`0.53` calibrated threshold); End-to-End Fast Pipeline (`L1–L4 + Sovereign, OV/EV & Asymmetric Tranco Rep` at `< 42` Safe) achieves **`94.37%` accuracy (`93.13%` precision / `94.01%` recall, `[[2990, 169], [146, 2290]]`)**.
+- **Top Predictive Lexical Features (Permutation Importance):** `path_length`, `count_slash`, `longest_token_len`, `count_dots`, `has_www`, `digit_ratio`, `suspicious_word_count`, and `url_entropy`.
 
 ---
 

@@ -144,7 +144,7 @@ tab_scan, tab_multimodal, tab_radar, tab_playground, tab_history, tab_metrics = 
 
 with tab_scan:
     st.subheader("Interactive 7-Layer Phishing URL Analyzer")
-    st.caption("Evaluate any URL across 28 lexical features, hybrid ML, RDAP age, live SSL/TLS certificates, HTTP redirects, and favicon computer vision.")
+    st.caption("Evaluate any URL across 38 lexical features, 2-level stacking ML, Tranco Top-1M reputation, RDAP age, live SSL/TLS certificates (with OV/EV org proof), HTTP redirects, and favicon computer vision.")
 
     if "user_url_input" not in st.session_state:
         st.session_state["user_url_input"] = ""
@@ -273,6 +273,7 @@ with tab_scan:
                 st.info("**Layer 6: Live SSL / TLS Audit**")
                 st.write(f"**Trusted Chain:** `{l6.get('valid_tls', False)}`")
                 st.write(f"**Issuer CA:** `{l6.get('issuer', 'N/A')}`")
+                st.write(f"**OV/EV Org:** `{l6.get('subject_org') or 'DV (Unlisted)'}`")
                 st.write(f"**Cert Age:** `{l6.get('cert_age_days', 'N/A')} days`")
                 st.write(f"**Days Left:** `{l6.get('days_until_expiry', 'N/A')}`")
 

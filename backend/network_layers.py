@@ -153,9 +153,15 @@ def inspect_domain_rdap(domain: str) -> dict:
                         f"Layer 5 (RDAP): Relatively young domain ({age} days old)."
                     )
                 elif age >= 1825:
-                    result["risk_delta"] = -22
+                    reg_str = (result.get("registrar") or "").lower()
+                    is_corp_reg = any(
+                        cr in reg_str for cr in ("markmonitor", "csc corporate", "safenames", "brandshelter", "nom-iq")
+                    )
+                    result["enterprise_registrar"] = is_corp_reg
+                    result["risk_delta"] = -28 if is_corp_reg else -22
+                    reg_note = f" via {result['registrar']}" if is_corp_reg else ""
                     result["signals"].append(
-                        f"Layer 5 (RDAP): Long-established domain registration age ({years} years, registered {result['created_date']})."
+                        f"Layer 5 (RDAP): Long-established domain registration age ({years} years, registered {result['created_date']}{reg_note})."
                     )
                 elif age >= 1095:
                     result["risk_delta"] = -14
@@ -202,6 +208,7 @@ def inspect_ssl_certificate(domain: str, port: int = 443) -> dict:
         "status": "unavailable",
         "valid_tls": False,
         "issuer": None,
+        "subject_org": None,
         "cert_age_days": None,
         "days_until_expiry": None,
         "san_count": 0,
@@ -213,6 +220,9 @@ def inspect_ssl_certificate(domain: str, port: int = 443) -> dict:
         issuer_tuples = cert.get("issuer", ())
         issuer_map = {k: v for part in issuer_tuples for k, v in part}
         result["issuer"] = issuer_map.get("organizationName") or issuer_map.get("commonName")
+        subject_tuples = cert.get("subject", ())
+        subject_map = {k: v for part in subject_tuples for k, v in part}
+        result["subject_org"] = subject_map.get("organizationName")
         result["san_count"] = len(cert.get("subjectAltName", ()))
 
         not_before = cert.get("notBefore")
@@ -237,6 +247,7 @@ def inspect_ssl_certificate(domain: str, port: int = 443) -> dict:
 
                 cert_age = result["cert_age_days"]
                 issuer = result["issuer"] or "Unknown CA"
+                subject_org = result.get("subject_org")
                 issuer_lower = issuer.lower()
                 is_enterprise_ca = any(
                     ca in issuer_lower
@@ -246,6 +257,11 @@ def inspect_ssl_certificate(domain: str, port: int = 443) -> dict:
                     result["risk_delta"] = 8
                     result["signals"].append(
                         f"Layer 6 (TLS): Very recently issued SSL certificate ({cert_age} days old via {issuer})."
+                    )
+                elif subject_org:
+                    result["risk_delta"] = -16
+                    result["signals"].append(
+                        f"Layer 6 (TLS): CA-verified OV/EV organization '{subject_org}' via {issuer} ({result['san_count']} SAN entries)."
                     )
                 elif is_enterprise_ca:
                     result["risk_delta"] = -8
@@ -386,8 +402,8 @@ def inspect_redirects_and_page(url: str, max_hops: int = 5) -> dict:
                     result["signals"].append(
                         "Layer 7 (DOM Sandbox): Live page contains an active password input form."
                     )
-                elif not result["has_password_form"]:
-                    # Non-credential informational page reduces false-positive risk
+                elif not result["has_password_form"] and 200 <= final_resp.status_code < 300:
+                    # Non-credential 2xx informational page reduces false-positive risk (ignore 403/404 WAF/block pages)
                     result["risk_delta"] -= 8
                     result["signals"].append(
                         "Layer 7 (DOM Sandbox): Informational page with no credential/password harvesting form detected."

@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -18,6 +19,7 @@ from feature_extractor import (  # noqa: E402
     FEATURE_NAMES,
     detect_brand_impersonation,
     extract_features_from_url,
+    extract_registrable_parts,
     get_domain_reputation_rank,
     get_heuristic_reasons,
     is_trusted_authority,
@@ -31,7 +33,7 @@ from network_layers import run_deep_network_layers  # noqa: E402
 app = FastAPI(
     title="AEGIS Phishing Detection API",
     description="7-Layer Machine Learning & Network Threat Intelligence Framework",
-    version="2.0.0",
+    version="2.1.0",
 )
 
 app.add_middleware(
@@ -143,28 +145,55 @@ def analyze_url(url: str, deep: bool = False) -> dict:
         ml_prob, lex_prob, ng_prob = _score_ml_single(url_clean, features)
         risk_score = int(round(ml_prob * 100))
 
+        # Distinguish same-domain OAuth/callback params from cross-domain open-redirect lures
+        has_external_redirect_param = False
+        if features.get("http_in_path_or_query", 0) == 1:
+            base_reg = extract_registrable_parts(domain)[0]
+            embedded_urls = re.findall(r"https?://([^/\s&#?]+)", (parsed.path or "") + "?" + (parsed.query or ""), re.I)
+            if not embedded_urls or any(extract_registrable_parts(h.split(":")[0])[0] != base_reg for h in embedded_urls):
+                has_external_redirect_param = True
+
         # Layer 2B: Asymmetric Tranco Reputation Trust Credit (never penalizes unranked/cloud sites)
-        clean_security_signals = (
+        base_reputation_safe = (
             not impersonation.get("is_impersonation")
             and features.get("is_shared_cloud", 0) == 0
             and features.get("is_shortened", 0) == 0
             and features.get("has_ip", 0) == 0
             and features.get("has_punycode", 0) == 0
-            and features.get("http_in_path_or_query", 0) == 0
-            and features.get("brand_in_domain", 0) == 0
-            and features.get("brand_in_path", 0) == 0
-            and features.get("suspicious_word_count", 0) == 0
+            and not has_external_redirect_param
             and features.get("suspicious_ext", 0) == 0
         )
-        if clean_security_signals:
+        if base_reputation_safe:
             rank = get_domain_reputation_rank(domain)
             if rank is not None:
-                rep_credit = 32 if rank <= 100_000 else (24 if rank <= 500_000 else 22)
-                risk_score = max(1, risk_score - rep_credit)
-                reasons.insert(
-                    0,
-                    f"Layer 2 Reputation: Established Tranco Top-1M domain (#{rank:,}) with clean structural & credential signals.",
-                )
+                if features.get("suspicious_word_count", 0) == 0:
+                    is_corp_ok = (rank <= 100_000 and features.get("count_subdomains", 0) <= 1) or features.get("brand_in_domain", 0) == 0
+                    if is_corp_ok:
+                        is_corp_sib = (
+                            rank <= 100_000
+                            and features.get("brand_in_domain", 0) == 1
+                            and features.get("count_subdomains", 0) <= 1
+                            and features.get("has_https", 0) == 1
+                        )
+                        rep_credit = 60 if is_corp_sib else (32 if rank <= 100_000 else (24 if rank <= 500_000 else 22))
+                        risk_score = max(1, risk_score - rep_credit)
+                        reasons.insert(
+                            0,
+                            f"Layer 2 Reputation: Established Tranco Top-1M domain (#{rank:,}) with clean structural & credential signals.",
+                        )
+                elif (
+                    rank <= 25_000
+                    and features.get("count_subdomains", 0) <= 1
+                    and features.get("has_https", 0) == 1
+                    and features.get("brand_in_domain", 0) == 0
+                    and features.get("brand_in_path", 0) == 0
+                    and (parsed.path or "/").count("/") <= 4
+                ):
+                    risk_score = min(risk_score, 25)
+                    reasons.insert(
+                        0,
+                        f"Layer 2 Reputation: Established Tranco Top-25k first-party HTTPS portal (#{rank:,}).",
+                    )
 
     if impersonation.get("is_impersonation"):
         if impersonation.get("high_confidence", True):
@@ -213,9 +242,28 @@ def analyze_url(url: str, deep: bool = False) -> dict:
                 risk_score = max(risk_score, final_score)
 
         # Keep trusted domains safe unless they perform malicious external redirects
+        ssl_info = network_layers.get("layer6_ssl", {})
+        subject_org = (ssl_info.get("subject_org") or "").strip()
         if trusted and not redir_info.get("cross_domain_redirect"):
             risk_score = max(1, min(15, risk_score + min(0, net_delta)))
         else:
+            # Cryptographic OV/EV proof: valid cert legally issued to target organization overrides brand-token false alarms
+            if (
+                ssl_info.get("valid_tls")
+                and subject_org
+                and not redir_info.get("cross_domain_redirect")
+                and not redir_info.get("external_form_action")
+            ):
+                spoof_brand = (impersonation.get("spoofed_brand") or "").lower()
+                org_match = bool(spoof_brand and spoof_brand in subject_org.lower())
+                if org_match or (features.get("brand_in_domain", 0) == 1 and any(b in subject_org.lower() for b in ("paypal", "google", "microsoft", "apple", "amazon", "netflix", "linkedin", "github", "meta", "facebook"))):
+                    impersonation = {"is_impersonation": False, "verified_org_owner": subject_org}
+                    reasons = [r for r in reasons if not r.startswith("BRAND IMPERSONATION:")]
+                    reasons.insert(
+                        0,
+                        f"Layer 6 (OV/EV TLS Proof): Valid CA certificate legally issued to '{subject_org}' confirms authentic domain ownership.",
+                    )
+                    risk_score = min(risk_score, 35)
             risk_score = max(1, min(99, risk_score + net_delta))
 
         reasons.extend(net_signals)
@@ -250,7 +298,7 @@ def root():
     return {
         "status": "online",
         "service": "AEGIS Phishing Detection API",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "model_loaded": clf_model is not None,
         "model_type": type(clf_model).__name__ if clf_model is not None else "Fallback",
         "endpoints": [

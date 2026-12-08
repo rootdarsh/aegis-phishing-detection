@@ -268,7 +268,7 @@
       overlay.querySelector("#aegis-q-stay-safe")?.addEventListener("click", () => overlay.remove());
       overlay.querySelector("#aegis-q-official")?.addEventListener("click", () => {
         overlay.remove();
-        window.open(`https://www.${impDomain}`, "_blank", "noopener,noreferrer");
+        window.open(`https://${impDomain}`, "_blank", "noopener,noreferrer");
       });
       overlay.querySelector("#aegis-q-bypass")?.addEventListener("click", () => {
         bypassUrls.add(targetUrl);

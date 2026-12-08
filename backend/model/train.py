@@ -139,8 +139,19 @@ def fetch_real_dataset() -> pd.DataFrame:
         "/pricing", "/blog", "/contact", "/products",
         "/Portal/ViewDetails?id=2025", "/StaticPages/InstituteList?did=104",
         "/records/annual-report-2026?page=2", "/admissions/schedule?year=2026",
+        "/blog/paypal-checkout-guide", "/news/apple-silicon-update",
+        "/docs/github-integration", "/help/google-calendar-sync",
+        "/about/microsoft-teams-overview", "/blog/netflix-streaming-tips",
+        "/partners/amazon-pay-support", "/integrations/linkedin-company-page",
     ]
     year_subs = ["www.", "portal2026.", "admissions2026.", "conf2025.", "docs.", "events2026."]
+    editorial_brand_paths = [
+        "/blog/paypal", "/faq/paypal-payments", "/news/apple-pay-update",
+        "/docs/github-integration", "/help/google-calendar-sync",
+        "/about/microsoft-teams-overview", "/blog/netflix-streaming-tips",
+        "/partners/amazon-pay-support", "/integrations/linkedin-company-page",
+        "/wiki/PayPal", "/guide/stripe-vs-paypal", "/payments/sbi-netbanking-info",
+    ]
     tranco_urls = []
     for d in edu_dev + top_doms:
         if d.endswith((".edu", ".org", ".gov", ".in", ".io")) and random.random() < 0.14:
@@ -149,7 +160,8 @@ def fetch_real_dataset() -> pd.DataFrame:
             sub = "www."
         else:
             sub = ""
-        tranco_urls.append(f"https://{sub}{d}{random.choice(benign_paths)}")
+        path_choice = random.choice(editorial_brand_paths) if random.random() < 0.08 else random.choice(benign_paths)
+        tranco_urls.append(f"https://{sub}{d}{path_choice}")
     df_tranco = pd.DataFrame({"url": tranco_urls, "label": 0, "source": "tranco_top1m_modern"})
 
     r_fz = requests.get(
@@ -169,15 +181,27 @@ def fetch_real_dataset() -> pd.DataFrame:
         pd.DataFrame({"url": [_norm(u) for u in fz_bad], "label": 1, "source": "faizann24_real"}),
     ], ignore_index=True)
 
-    # Balance shared-cloud legit URLs so free/cloud hosting doesn't carry a fake phishing prior (~2050/2050)
-    fz_cloud_good = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"blogspot\.com|wordpress\.com|github\.io|appspot\.com|weebly\.com|wixsite\.com|sites\.google\.com|herokuapp\.com", case=False, na=False))].sample(n=2100, random_state=42)["url"].tolist()
-    df_fz_cloud = pd.DataFrame({"url": [_norm(u) for u in fz_cloud_good], "label": 0, "source": "faizann24_cloud_legit"})
+    # Balance shared-cloud legit URLs (mostly HTTPS) so modern cloud platforms don't carry an OpenPhish HTTPS prior
+    fz_cloud_good = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"blogspot\.com|wordpress\.com|github\.io|appspot\.com|weebly\.com|wixsite\.com|sites\.google\.com|herokuapp\.com", case=False, na=False))].sample(n=2350, random_state=42)["url"].tolist()
+    df_fz_cloud = pd.DataFrame({
+        "url": [(s if s.startswith(("http://", "https://")) else ("https://" if random.random() < 0.75 else "http://") + s) for s in (str(u).strip() for u in fz_cloud_good)],
+        "label": 0,
+        "source": "faizann24_cloud_legit",
+    })
 
     # Add 500 legitimate .org query-parameterized portal URLs from faizann24 to cure query/CamelCase FP bias
     fz_org_query = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"\.org/.*\?[a-z]+=\d+", case=False, na=False))].sample(n=500, random_state=42)["url"].tolist()
     df_fz_org = pd.DataFrame({"url": [_norm(u) for u in fz_org_query], "label": 0, "source": "faizann24_org_query"})
 
-    combined = pd.concat([df_hf, df_op, df_phi, df_cloud_legit, df_fz_cloud, df_fz_org, df_tranco, df_fz], ignore_index=True)
+    # Add ~250 genuine non-credential articles mentioning target brands in paths (keeps brand_in_path ~50/50 balanced)
+    fz_brand_candidates = fz_df[
+        (fz_df["label"] == "good")
+        & (fz_df["url"].str.contains(r"/.*[^a-z0-9](?:paypal|apple|microsoft|google|amazon|netflix|linkedin|facebook|instagram|github)(?:[^a-z0-9]|$)", case=False, na=False))
+    ]
+    fz_brand_path = fz_brand_candidates.sample(n=min(250, len(fz_brand_candidates)), random_state=42)["url"].tolist()
+    df_fz_brand = pd.DataFrame({"url": [_norm(u) for u in fz_brand_path], "label": 0, "source": "faizann24_brand_path"})
+
+    combined = pd.concat([df_hf, df_op, df_phi, df_cloud_legit, df_fz_cloud, df_fz_org, df_fz_brand, df_tranco, df_fz], ignore_index=True)
     combined["url"] = combined["url"].astype(str).str.strip()
     combined = combined.drop_duplicates(subset=["url"]).reset_index(drop=True)
     combined.to_csv(RAW_URLS_PATH, index=False)

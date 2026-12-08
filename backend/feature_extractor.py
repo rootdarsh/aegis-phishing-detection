@@ -39,10 +39,14 @@ CLOUD_HOSTING_SUFFIXES = {
     "pages.dev", "github.io", "vercel.app", "netlify.app",
     "herokuapp.com", "onrender.com", "firebaseapp.com", "web.app",
     "appspot.com", "azurewebsites.net", "replit.app", "workers.dev",
-    "glitch.me", "blogspot.com", "s3.amazonaws.com", "amazonaws.com",
+    "glitch.me", "blogspot.com", "blogspot.be", "blogspot.in",
+    "blogspot.co.uk", "blogspot.de", "blogspot.fr", "wordpress.com",
+    "tumblr.com", "s3.amazonaws.com", "amazonaws.com",
     "000webhostapp.com", "weeblysite.com", "weebly.com", "wixsite.com",
     "godaddysites.com", "square.site", "codesandbox.io", "repl.co",
     "duckdns.org", "serveusers.com", "dynamic-dns.net", "ddns.net",
+    "sytes.net", "no-ip.com", "hopto.org", "zapto.org", "ddnsking.com",
+    "ocry.com", "mixh.jp", "regruhosting.ru", "tmf.org.ru",
     "pantheonsite.io", "webcindario.com", "yolasite.com", "myfreesites.net",
     "my-free.website", "sites.google.com", "storage.googleapis.com",
     "storage.cloud.google.com", "docs.google.com", "drive.google.com",
@@ -287,7 +291,7 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
         if domain == official or domain.endswith("." + official):
             return {"is_impersonation": False}
 
-    _, core_label, tld_suffix, _, is_shared_cloud = extract_registrable_parts(domain)
+    _, core_label, tld_suffix, sub_count, is_shared_cloud = extract_registrable_parts(domain)
 
     # Strip hosting/TLD suffix when tokenizing host so `.github.io` never triggers `"github"`
     host_prefix = domain[: -(len(tld_suffix) + 1)] if tld_suffix and domain.endswith("." + tld_suffix) else domain
@@ -302,7 +306,9 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
     credential_ctx = _has_credential_context(url, domain_tokens)
 
     tranco_rank = get_domain_reputation_rank(domain)
-    is_established_pub = tranco_rank is not None and tranco_rank <= 250_000
+    is_established_pub = tranco_rank is not None and tranco_rank <= 1_000_000
+    editorial_prefixes = ("/blog/", "/news/", "/article/", "/articles/", "/wiki/", "/docs/", "/help/", "/faq/", "/about/", "/story/", "/press/", "/tag/", "/category/")
+    is_editorial_path = any(seg in (parsed.path or "").lower() for seg in editorial_prefixes)
 
     # First check high-confidence structural brand spoofing across HIGH_RISK_BRANDS
     for brand, official in HIGH_RISK_BRANDS.items():
@@ -316,7 +322,15 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
                 "penalty": 55,
             }
 
-        if not is_shared_cloud and core_label == brand and not (domain == official or domain.endswith("." + official)):
+        is_popular_regional_official = (
+            not is_shared_cloud
+            and core_label == brand
+            and tranco_rank is not None
+            and tranco_rank <= 50_000
+            and sub_count <= 1
+            and not credential_ctx
+        )
+        if not is_shared_cloud and core_label == brand and not (domain == official or domain.endswith("." + official)) and not is_popular_regional_official:
             return {
                 "is_impersonation": True,
                 "high_confidence": True,
@@ -344,8 +358,16 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
                 "penalty": 55,
             }
 
+        is_tranco_corporate_sibling = (
+            not is_shared_cloud
+            and tranco_rank is not None
+            and tranco_rank <= 100_000
+            and sub_count <= 1
+            and not credential_ctx
+            and brand in normalize_homoglyphs(core_label)
+        )
         # Brand token inside hostname on non-official domain
-        if brand in domain_tokens or (len(brand) >= 5 and brand in normalized_prefix):
+        if (brand in domain_tokens or (len(brand) >= 5 and brand in normalized_prefix)) and not is_tranco_corporate_sibling:
             if brand in domain_tokens or brand in raw_tokens or normalized_core != core_label:
                 # On shared cloud hosting (pages.dev / github.io), require credential context or token combo
                 if not is_shared_cloud or credential_ctx:
@@ -358,8 +380,8 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
                         "penalty": 50,
                     }
 
-        # Brand token spoofed inside URL path on unrelated domain (exempt non-credential news slugs on established hosts)
-        if brand in path_tokens and not is_shared_cloud and (credential_ctx or not is_established_pub):
+        # Brand token spoofed inside URL path on unrelated domain (exempt non-credential editorial/Tranco mentions)
+        if brand in path_tokens and not is_shared_cloud and (credential_ctx or (not is_established_pub and not is_editorial_path)):
             return {
                 "is_impersonation": True,
                 "high_confidence": credential_ctx,
