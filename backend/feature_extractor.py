@@ -1,4 +1,6 @@
+import gzip
 import math
+import os
 import re
 import urllib.parse
 from collections import Counter
@@ -32,12 +34,20 @@ MULTI_PART_TLDS = {
     "co.jp", "ne.jp", "or.jp", "com.br", "com.mx", "com.sg",
 }
 
-# Multi-tenant developer & static hosting suffixes (Public Suffix behavior)
+# Multi-tenant developer, free website builder, DDNS & storage suffixes (Public Suffix behavior)
 CLOUD_HOSTING_SUFFIXES = {
     "pages.dev", "github.io", "vercel.app", "netlify.app",
     "herokuapp.com", "onrender.com", "firebaseapp.com", "web.app",
     "appspot.com", "azurewebsites.net", "replit.app", "workers.dev",
-    "glitch.me", "blogspot.com", "s3.amazonaws.com",
+    "glitch.me", "blogspot.com", "s3.amazonaws.com", "amazonaws.com",
+    "000webhostapp.com", "weeblysite.com", "weebly.com", "wixsite.com",
+    "godaddysites.com", "square.site", "codesandbox.io", "repl.co",
+    "duckdns.org", "serveusers.com", "dynamic-dns.net", "ddns.net",
+    "pantheonsite.io", "webcindario.com", "yolasite.com", "myfreesites.net",
+    "my-free.website", "sites.google.com", "storage.googleapis.com",
+    "storage.cloud.google.com", "docs.google.com", "drive.google.com",
+    "forms.gle", "ipfs.io", "dweb.link", "sharepoint.com", "googleapis.com",
+    "1drv.ms", "onedrive.live.com", "123formbuilder.com", "webservis.ru", "app.link",
 }
 
 SHORTENER_DOMAINS = {
@@ -86,7 +96,10 @@ COMMUNITY_BRANDS = {
 
 TARGET_BRANDS = {**HIGH_RISK_BRANDS, **COMMUNITY_BRANDS}
 
-SUSPICIOUS_EXTENSIONS = (".php", ".htm", ".html", ".asp", ".aspx", ".exe", ".zip", ".scr")
+SUSPICIOUS_EXTENSIONS = (
+    ".exe", ".zip", ".scr", ".bat", ".cmd", ".msi", ".vbs",
+    ".ps1", ".apk", ".iso", ".rar", ".dll", ".jar", ".7z",
+)
 
 IP_PATTERN = re.compile(
     r"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
@@ -133,6 +146,38 @@ FEATURE_NAMES = [
     "suspicious_ext",
 ]
 
+_TRANCO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model", "tranco_top1m.txt.gz")
+_TRANCO_RANKS: dict[str, int] | None = None
+
+
+def reload_tranco_ranks() -> dict[str, int]:
+    """Load or reload local Tranco Top 1M reputation lookup table into memory."""
+    global _TRANCO_RANKS
+    ranks: dict[str, int] = {}
+    if os.path.exists(_TRANCO_PATH):
+        try:
+            with gzip.open(_TRANCO_PATH, "rt", encoding="utf-8") as f:
+                for idx, line in enumerate(f, 1):
+                    dom = line.strip()
+                    if dom:
+                        ranks[dom] = idx
+        except Exception:
+            ranks = {}
+    _TRANCO_RANKS = ranks
+    return ranks
+
+
+def get_domain_reputation_rank(domain: str) -> int | None:
+    """Return Tranco Top 1M rank (1..1,000,000) for standalone non-cloud, non-shortener domains."""
+    clean = domain.lower().split(":")[0].strip(".")
+    if not clean or IP_PATTERN.match(clean):
+        return None
+    registrable, _, _, _, is_shared_cloud = extract_registrable_parts(clean)
+    if is_shared_cloud or clean in SHORTENER_DOMAINS or registrable in SHORTENER_DOMAINS:
+        return None
+    ranks = _TRANCO_RANKS if _TRANCO_RANKS is not None else reload_tranco_ranks()
+    return ranks.get(registrable)
+
 
 def shannon_entropy(text: str) -> float:
     """Compute Shannon character entropy (bits per character) for randomness detection."""
@@ -158,6 +203,9 @@ def extract_registrable_parts(domain: str) -> tuple[str, str, str, int, int]:
 
     last_two = ".".join(parts[-2:])
     last_three = ".".join(parts[-3:]) if len(parts) >= 3 else ""
+
+    if clean in CLOUD_HOSTING_SUFFIXES:
+        return clean, parts[0], clean, 0, 1
 
     if last_three in CLOUD_HOSTING_SUFFIXES and len(parts) >= 4:
         tld = last_three
@@ -253,6 +301,9 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
     path_tokens = set(re.split(r"[^a-z0-9]+", path_query.lower())) - {""}
     credential_ctx = _has_credential_context(url, domain_tokens)
 
+    tranco_rank = get_domain_reputation_rank(domain)
+    is_established_pub = tranco_rank is not None and tranco_rank <= 250_000
+
     # First check high-confidence structural brand spoofing across HIGH_RISK_BRANDS
     for brand, official in HIGH_RISK_BRANDS.items():
         if normalized_core == brand and core_label != brand:
@@ -275,18 +326,23 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
                 "penalty": 50,
             }
 
-        max_dist = 2 if len(brand) >= 5 else (1 if len(brand) == 4 else 0)
-        if max_dist > 0:
-            dist = levenshtein_distance(normalized_core, brand)
-            if 1 <= dist <= max_dist:
-                return {
-                    "is_impersonation": True,
-                    "high_confidence": True,
-                    "spoofed_brand": brand.capitalize(),
-                    "official_domain": official,
-                    "technique": f"Visual Typosquatting (Edit Distance: {dist})",
-                    "penalty": 55,
-                }
+        # Require length-proportional edit distance so short SLD/words (e.g. pypl, share, apply) don't false-fire
+        dist = levenshtein_distance(normalized_core, brand)
+        strict_typo = (
+            (len(brand) >= 6 and dist == 1)
+            or (len(brand) >= 8 and dist == 2)
+            or (len(brand) == 5 and dist == 1 and not (is_established_pub and not credential_ctx))
+            or (len(brand) in (5, 6, 7) and dist == 2 and credential_ctx and not is_established_pub)
+        )
+        if strict_typo and abs(len(normalized_core) - len(brand)) <= 2:
+            return {
+                "is_impersonation": True,
+                "high_confidence": True,
+                "spoofed_brand": brand.capitalize(),
+                "official_domain": official,
+                "technique": f"Visual Typosquatting (Edit Distance: {dist})",
+                "penalty": 55,
+            }
 
         # Brand token inside hostname on non-official domain
         if brand in domain_tokens or (len(brand) >= 5 and brand in normalized_prefix):
@@ -302,8 +358,8 @@ def detect_brand_impersonation(domain: str, url: str) -> dict:
                         "penalty": 50,
                     }
 
-        # Brand token spoofed inside URL path on unrelated domain (e.g. /lds/Linkedin/Linkedin/)
-        if brand in path_tokens and not is_shared_cloud:
+        # Brand token spoofed inside URL path on unrelated domain (exempt non-credential news slugs on established hosts)
+        if brand in path_tokens and not is_shared_cloud and (credential_ctx or not is_established_pub):
             return {
                 "is_impersonation": True,
                 "high_confidence": credential_ctx,
@@ -371,7 +427,7 @@ def extract_features_from_url(url: str) -> dict:
     query = parsed.query or ""
 
     has_ip = 1 if IP_PATTERN.match(domain) else 0
-    _, sld, tld, count_subdomains, is_shared_cloud = extract_registrable_parts(domain)
+    registrable, sld, tld, count_subdomains, is_shared_cloud = extract_registrable_parts(domain)
     if has_ip:
         count_subdomains = 0
         tld = ""
@@ -411,7 +467,8 @@ def extract_features_from_url(url: str) -> dict:
     query_len = len(query)
     has_double_slash = 1 if "//" in path else 0
 
-    tokens = [t for t in re.split(r"[^a-zA-Z0-9]+", url_str) if t]
+    camel_normalized = re.sub(r"(?<=[a-z])(?=[A-Z][a-z])", " ", url_str)
+    tokens = [t for t in re.split(r"[^a-zA-Z0-9]+", camel_normalized) if t]
     longest_token_len = max((len(t) for t in tokens), default=0)
     sld_words = [t for t in re.split(r"[^a-zA-Z0-9]+", sld) if t]
 
@@ -483,24 +540,21 @@ def extract_features_from_url(url: str) -> dict:
     }
 
 
-TRUSTED_AUTHORITY_SUFFIXES = (
-    ".edu", ".gov", ".mil",
-    ".gov.in", ".nic.in", ".ac.in", ".edu.in", ".res.in",
-    ".gov.uk", ".ac.uk",
-    ".gov.au", ".edu.au",
-    ".gc.ca", ".gov.ca",
-    ".gov.sg", ".edu.sg",
-    ".go.jp", ".ac.jp",
+_SOVEREIGN_AUTH_RE = re.compile(
+    r"(?:\.(?:gov|gob|edu|ac|mil|nic|res)\.[a-z]{2}|\.k12\.[a-z]{2}\.us|\.(?:edu|gov|mil))$"
 )
 
 
 def is_trusted_authority(domain: str) -> bool:
     """Check if domain is an established trusted authority or restricted sovereign/academic domain."""
     domain = domain.lower().split(":")[0].strip(".")
+    _, _, _, _, is_shared_cloud = extract_registrable_parts(domain)
+    if is_shared_cloud:
+        return False
     for td in TRUSTED_DOMAINS:
         if domain == td or domain.endswith("." + td):
             return True
-    if domain.endswith(TRUSTED_AUTHORITY_SUFFIXES):
+    if _SOVEREIGN_AUTH_RE.search(domain):
         return True
     return False
 

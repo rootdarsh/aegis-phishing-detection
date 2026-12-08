@@ -141,6 +141,7 @@ def inspect_domain_rdap(domain: str) -> dict:
 
             age = result["domain_age_days"]
             if age is not None:
+                years = round(age / 365.25, 1)
                 if age < 30:
                     result["risk_delta"] = 25
                     result["signals"].append(
@@ -151,9 +152,18 @@ def inspect_domain_rdap(domain: str) -> dict:
                     result["signals"].append(
                         f"Layer 5 (RDAP): Relatively young domain ({age} days old)."
                     )
+                elif age >= 1825:
+                    result["risk_delta"] = -22
+                    result["signals"].append(
+                        f"Layer 5 (RDAP): Long-established domain registration age ({years} years, registered {result['created_date']})."
+                    )
+                elif age >= 1095:
+                    result["risk_delta"] = -14
+                    result["signals"].append(
+                        f"Layer 5 (RDAP): Established multi-year domain age ({years} years, registered {result['created_date']})."
+                    )
                 elif age >= 365:
                     result["risk_delta"] = -8
-                    years = round(age / 365.25, 1)
                     result["signals"].append(
                         f"Layer 5 (RDAP): Established domain registration age ({years} years, registered {result['created_date']})."
                     )
@@ -227,10 +237,20 @@ def inspect_ssl_certificate(domain: str, port: int = 443) -> dict:
 
                 cert_age = result["cert_age_days"]
                 issuer = result["issuer"] or "Unknown CA"
+                issuer_lower = issuer.lower()
+                is_enterprise_ca = any(
+                    ca in issuer_lower
+                    for ca in ("digicert", "sectigo", "globalsign", "entrust", "geotrust", "thawte", "godaddy", "comodo")
+                )
                 if cert_age is not None and cert_age < 14:
                     result["risk_delta"] = 8
                     result["signals"].append(
                         f"Layer 6 (TLS): Very recently issued SSL certificate ({cert_age} days old via {issuer})."
+                    )
+                elif is_enterprise_ca:
+                    result["risk_delta"] = -8
+                    result["signals"].append(
+                        f"Layer 6 (TLS): Trusted enterprise/commercial CA certificate issued by {issuer} ({result['san_count']} SAN entries)."
                     )
                 else:
                     result["signals"].append(

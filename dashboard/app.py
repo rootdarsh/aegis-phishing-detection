@@ -89,7 +89,7 @@ with st.sidebar:
 
     st.markdown("### 🛡️ 7-Layer + Multi-Modal Stack")
     st.markdown("""
-    - **L1:** Lexical & Positional (`38 URL features`)
+    - **L1:** Lexical & Positional (`38 URL features`) + Tranco Rep Check
     - **L2:** Context-Gated Brand Hunter (`Homoglyphs + Edit Dist`)
     - **L3:** 2-Level Stacking ML (`HGB + RF + MLP + Multi-View TF-IDF`)
     - **L4:** Counterfactual XAI (`Per-URL deltas`)

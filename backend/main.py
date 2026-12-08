@@ -18,8 +18,10 @@ from feature_extractor import (  # noqa: E402
     FEATURE_NAMES,
     detect_brand_impersonation,
     extract_features_from_url,
+    get_domain_reputation_rank,
     get_heuristic_reasons,
     is_trusted_authority,
+    reload_tranco_ranks,
 )
 from lookalike_radar import scan_lookalike_radar  # noqa: E402
 from ml_model import HybridPhishingEnsemble  # noqa: F401, E402
@@ -58,6 +60,7 @@ def load_model():
         try:
             mtime = os.path.getmtime(MODEL_PATH)
             if clf_model is None or mtime != _model_mtime:
+                reload_tranco_ranks()
                 clf_model = joblib.load(MODEL_PATH)
                 _model_mtime = mtime
                 print("[AEGIS API] Successfully loaded Hybrid ML model.")
@@ -111,7 +114,7 @@ def _score_ml_single(url: str, features: dict) -> tuple[float, float | None, flo
 def _classify_score(risk_score: int) -> tuple[str, str, str]:
     if risk_score >= 65:
         return "Dangerous", "#e53e3e", "DANGER"
-    if risk_score >= 35:
+    if risk_score >= 42:
         return "Suspicious", "#dd6b20", "CAUTION"
     return "Safe", "#38a169", "SAFE"
 
@@ -139,6 +142,29 @@ def analyze_url(url: str, deep: bool = False) -> dict:
     else:
         ml_prob, lex_prob, ng_prob = _score_ml_single(url_clean, features)
         risk_score = int(round(ml_prob * 100))
+
+        # Layer 2B: Asymmetric Tranco Reputation Trust Credit (never penalizes unranked/cloud sites)
+        clean_security_signals = (
+            not impersonation.get("is_impersonation")
+            and features.get("is_shared_cloud", 0) == 0
+            and features.get("is_shortened", 0) == 0
+            and features.get("has_ip", 0) == 0
+            and features.get("has_punycode", 0) == 0
+            and features.get("http_in_path_or_query", 0) == 0
+            and features.get("brand_in_domain", 0) == 0
+            and features.get("brand_in_path", 0) == 0
+            and features.get("suspicious_word_count", 0) == 0
+            and features.get("suspicious_ext", 0) == 0
+        )
+        if clean_security_signals:
+            rank = get_domain_reputation_rank(domain)
+            if rank is not None:
+                rep_credit = 32 if rank <= 100_000 else (24 if rank <= 500_000 else 22)
+                risk_score = max(1, risk_score - rep_credit)
+                reasons.insert(
+                    0,
+                    f"Layer 2 Reputation: Established Tranco Top-1M domain (#{rank:,}) with clean structural & credential signals.",
+                )
 
     if impersonation.get("is_impersonation"):
         if impersonation.get("high_confidence", True):

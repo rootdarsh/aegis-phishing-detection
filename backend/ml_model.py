@@ -59,13 +59,13 @@ class MultiViewUrlClassifier:
     def __init__(self, c_reg: float = 1.8):
         self.c_reg = float(c_reg)
         self.host_vec = TfidfVectorizer(
-            analyzer="char_wb", ngram_range=(2, 5), max_features=6000, sublinear_tf=True
+            analyzer="char_wb", ngram_range=(2, 5), max_features=6000, min_df=2, sublinear_tf=True
         )
         self.path_vec = TfidfVectorizer(
-            analyzer="char_wb", ngram_range=(3, 5), max_features=6000, sublinear_tf=True
+            analyzer="char_wb", ngram_range=(3, 5), max_features=6000, min_df=2, sublinear_tf=True
         )
         self.word_vec = TfidfVectorizer(
-            token_pattern=r"[a-zA-Z0-9]{2,}", ngram_range=(1, 2), max_features=4000, sublinear_tf=True
+            token_pattern=r"[a-zA-Z0-9]{2,}", ngram_range=(1, 2), max_features=4000, min_df=2, sublinear_tf=True
         )
         self.clf = LogisticRegression(C=self.c_reg, max_iter=1000, random_state=42)
 

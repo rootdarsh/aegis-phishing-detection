@@ -1,4 +1,5 @@
 import argparse
+import gzip
 import io
 import json
 import os
@@ -33,10 +34,11 @@ BACKEND_DIR = os.path.dirname(CURRENT_DIR)
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from feature_extractor import FEATURE_NAMES, extract_features_from_url  # noqa: E402
+from feature_extractor import FEATURE_NAMES, extract_features_from_url, reload_tranco_ranks  # noqa: E402
 from ml_model import HybridPhishingEnsemble, MultiViewUrlClassifier  # noqa: E402
 
 RAW_URLS_PATH = os.path.join(CURRENT_DIR, "raw_urls.csv")
+TRANCO_CACHE_PATH = os.path.join(CURRENT_DIR, "tranco_top1m.txt.gz")
 
 
 def fetch_real_dataset() -> pd.DataFrame:
@@ -122,6 +124,9 @@ def fetch_real_dataset() -> pd.DataFrame:
     r_tranco = requests.get("https://tranco-list.eu/top-1m.csv.zip", timeout=30)
     z = zipfile.ZipFile(io.BytesIO(r_tranco.content))
     tdf = pd.read_csv(z.open(z.namelist()[0]), header=None, names=["rank", "domain"])
+    with gzip.open(TRANCO_CACHE_PATH, "wt", encoding="utf-8", compresslevel=9) as gz_out:
+        gz_out.write("\n".join(tdf["domain"].astype(str).tolist()))
+    reload_tranco_ranks()
     edu_dev = (
         tdf[tdf["domain"].str.endswith((".edu", ".dev", ".org", ".io", ".co.uk", ".in"))]
         .head(10000)["domain"]
@@ -129,11 +134,22 @@ def fetch_real_dataset() -> pd.DataFrame:
         .tolist()
     )
     top_doms = tdf.head(15000)["domain"].sample(n=1600, random_state=42).tolist()
-    benign_paths = ["", "/", "/about", "/docs", "/docs/getting-started", "/search?q=overview", "/pricing", "/blog", "/contact", "/products"]
-    tranco_urls = [
-        f"{'https://www.' if random.random() < 0.35 else 'https://'}{d}{random.choice(benign_paths)}"
-        for d in edu_dev + top_doms
+    benign_paths = [
+        "", "/", "/about", "/docs", "/docs/getting-started", "/search?q=overview",
+        "/pricing", "/blog", "/contact", "/products",
+        "/Portal/ViewDetails?id=2025", "/StaticPages/InstituteList?did=104",
+        "/records/annual-report-2026?page=2", "/admissions/schedule?year=2026",
     ]
+    year_subs = ["www.", "portal2026.", "admissions2026.", "conf2025.", "docs.", "events2026."]
+    tranco_urls = []
+    for d in edu_dev + top_doms:
+        if d.endswith((".edu", ".org", ".gov", ".in", ".io")) and random.random() < 0.14:
+            sub = random.choice(year_subs)
+        elif random.random() < 0.35:
+            sub = "www."
+        else:
+            sub = ""
+        tranco_urls.append(f"https://{sub}{d}{random.choice(benign_paths)}")
     df_tranco = pd.DataFrame({"url": tranco_urls, "label": 0, "source": "tranco_top1m_modern"})
 
     r_fz = requests.get(
@@ -153,11 +169,15 @@ def fetch_real_dataset() -> pd.DataFrame:
         pd.DataFrame({"url": [_norm(u) for u in fz_bad], "label": 1, "source": "faizann24_real"}),
     ], ignore_index=True)
 
-    # Also add 850 legitimate blogspot/cloud URLs from faizann24 so shared-cloud legit matches phish count (~1200/1200)
-    fz_cloud_good = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"blogspot\.com|wordpress\.com|github\.io|appspot\.com", case=False, na=False))].sample(n=850, random_state=42)["url"].tolist()
+    # Balance shared-cloud legit URLs so free/cloud hosting doesn't carry a fake phishing prior (~2050/2050)
+    fz_cloud_good = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"blogspot\.com|wordpress\.com|github\.io|appspot\.com|weebly\.com|wixsite\.com|sites\.google\.com|herokuapp\.com", case=False, na=False))].sample(n=2100, random_state=42)["url"].tolist()
     df_fz_cloud = pd.DataFrame({"url": [_norm(u) for u in fz_cloud_good], "label": 0, "source": "faizann24_cloud_legit"})
 
-    combined = pd.concat([df_hf, df_op, df_phi, df_cloud_legit, df_fz_cloud, df_tranco, df_fz], ignore_index=True)
+    # Add 500 legitimate .org query-parameterized portal URLs from faizann24 to cure query/CamelCase FP bias
+    fz_org_query = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"\.org/.*\?[a-z]+=\d+", case=False, na=False))].sample(n=500, random_state=42)["url"].tolist()
+    df_fz_org = pd.DataFrame({"url": [_norm(u) for u in fz_org_query], "label": 0, "source": "faizann24_org_query"})
+
+    combined = pd.concat([df_hf, df_op, df_phi, df_cloud_legit, df_fz_cloud, df_fz_org, df_tranco, df_fz], ignore_index=True)
     combined["url"] = combined["url"].astype(str).str.strip()
     combined = combined.drop_duplicates(subset=["url"]).reset_index(drop=True)
     combined.to_csv(RAW_URLS_PATH, index=False)
@@ -255,7 +275,8 @@ def train_and_evaluate(refresh: bool = False):
         ("clf", LogisticRegression(max_iter=1000, C=1.0, random_state=42)),
     ])
 
-    # Baseline Logistic Regression (38 lexical) for comparison table
+    feat_label = f"{len(FEATURE_NAMES)} Lexical"
+    # Baseline Logistic Regression for comparison table
     t_lr = time.perf_counter()
     oof_lr = cross_val_predict(lr_lex_def(), X_train, y_train, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
     lr_model = lr_lex_def().fit(X_train, y_train)
@@ -264,7 +285,7 @@ def train_and_evaluate(refresh: bool = False):
     p_lr_test = lr_model.predict_proba(X_test)[:, 1]
     lr_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
     comparison_results.append(
-        evaluate_predictions("Logistic Regression (38 Lexical)", y_test, p_lr_test, lr_inf_ms, lr_train_s, 0.5, roc_auc_score(y_train, oof_lr), 0.0)
+        evaluate_predictions(f"Logistic Regression ({feat_label})", y_test, p_lr_test, lr_inf_ms, lr_train_s, 0.5, roc_auc_score(y_train, oof_lr), 0.0)
     )
 
     # Stacking Base Model 1: HistGradientBoosting
@@ -276,7 +297,7 @@ def train_and_evaluate(refresh: bool = False):
     p_hgb_test = hgb_model.predict_proba(X_test)[:, 1]
     h_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
     comparison_results.append(
-        evaluate_predictions("HistGradientBoosting (38 Lexical)", y_test, p_hgb_test, h_inf_ms, h_train_s, 0.5, roc_auc_score(y_train, oof_hgb), 0.0)
+        evaluate_predictions(f"HistGradientBoosting ({feat_label})", y_test, p_hgb_test, h_inf_ms, h_train_s, 0.5, roc_auc_score(y_train, oof_hgb), 0.0)
     )
 
     # Stacking Base Model 2: Random Forest
@@ -288,7 +309,7 @@ def train_and_evaluate(refresh: bool = False):
     p_rf_test = rf_model.predict_proba(X_test)[:, 1]
     r_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
     comparison_results.append(
-        evaluate_predictions("Random Forest (38 Lexical)", y_test, p_rf_test, r_inf_ms, r_train_s, 0.5, roc_auc_score(y_train, oof_rf), 0.0)
+        evaluate_predictions(f"Random Forest ({feat_label})", y_test, p_rf_test, r_inf_ms, r_train_s, 0.5, roc_auc_score(y_train, oof_rf), 0.0)
     )
 
     # Stacking Base Model 3: Neural Network MLP
@@ -300,7 +321,7 @@ def train_and_evaluate(refresh: bool = False):
     p_mlp_test = mlp_model.predict_proba(X_test)[:, 1]
     m_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
     comparison_results.append(
-        evaluate_predictions("Neural Network MLP (38 Lexical)", y_test, p_mlp_test, m_inf_ms, m_train_s, 0.5, roc_auc_score(y_train, oof_mlp), 0.0)
+        evaluate_predictions(f"Neural Network MLP ({feat_label})", y_test, p_mlp_test, m_inf_ms, m_train_s, 0.5, roc_auc_score(y_train, oof_mlp), 0.0)
     )
 
     # Stacking Base Model 4: Multi-View Host + Path + Word TF-IDF
