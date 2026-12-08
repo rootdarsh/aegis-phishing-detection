@@ -17,6 +17,17 @@ from scipy.sparse import hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
+from feature_extractor import CLOUD_HOSTING_SUFFIXES
+
+
+def _neutralize_cloud_host(host: str) -> str:
+    """Replace multi-tenant cloud suffix (e.g. pages.dev) with generic .cloudhost for platform-neutral NLP."""
+    for suf in CLOUD_HOSTING_SUFFIXES:
+        dot_suf = "." + suf
+        if host.endswith(dot_suf) and len(host) > len(dot_suf):
+            return host[: -len(suf)] + "cloudhost"
+    return host
+
 
 def split_url_views(urls: list[str]) -> tuple[list[str], list[str], list[str]]:
     """Split each URL cleanly into (host_view, path_query_view, full_url)."""
@@ -28,14 +39,17 @@ def split_url_views(urls: list[str]) -> tuple[list[str], list[str], list[str]]:
         with_scheme = s if s.lower().startswith(("http://", "https://")) else "http://" + s
         try:
             p = urllib.parse.urlparse(with_scheme)
-            host = p.netloc.split(":")[0].lower()
+            raw_host = p.netloc.split(":")[0].lower()
+            host = _neutralize_cloud_host(raw_host)
             pq = ((p.path or "/") + ("?" + p.query if p.query else "")).lower()
         except Exception:
-            host = s.lower()
+            raw_host = s.lower()
+            host = _neutralize_cloud_host(raw_host)
             pq = "/"
         hosts.append(host)
         paths.append(pq)
-        fulls.append(s.lower())
+        norm_full = s.lower().replace(raw_host, host, 1) if raw_host and raw_host != host else s.lower()
+        fulls.append(norm_full)
     return hosts, paths, fulls
 
 

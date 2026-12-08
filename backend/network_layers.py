@@ -379,6 +379,11 @@ def inspect_redirects_and_page(url: str, max_hops: int = 5) -> dict:
                 if vision_res.get("is_visual_clone"):
                     result["risk_delta"] += vision_res.get("risk_delta", 35)
                     result["signals"].extend(vision_res.get("signals", []))
+            elif content_type.startswith(("application/pdf", "image/", "text/css", "font/")):
+                result["risk_delta"] -= 8
+                result["signals"].append(
+                    f"Layer 7 (DOM Sandbox): Static non-HTML document/asset ({content_type.split(';')[0]}) with no interactive credential form."
+                )
             final_resp.close()
     except Exception as e:
         result["status"] = "timeout_or_error"

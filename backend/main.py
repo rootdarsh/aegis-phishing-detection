@@ -43,6 +43,7 @@ app.add_middleware(
 MODEL_PATH = os.path.join(CURRENT_DIR, "model", "aegis_model.pkl")
 METRICS_PATH = os.path.join(CURRENT_DIR, "model", "metrics.json")
 clf_model = None
+_model_mtime = 0.0
 
 
 @app.on_event("startup")
@@ -52,11 +53,14 @@ def startup_event():
 
 
 def load_model():
-    global clf_model
+    global clf_model, _model_mtime
     if os.path.exists(MODEL_PATH):
         try:
-            clf_model = joblib.load(MODEL_PATH)
-            print("[AEGIS API] Successfully loaded Hybrid ML model.")
+            mtime = os.path.getmtime(MODEL_PATH)
+            if clf_model is None or mtime != _model_mtime:
+                clf_model = joblib.load(MODEL_PATH)
+                _model_mtime = mtime
+                print("[AEGIS API] Successfully loaded Hybrid ML model.")
         except Exception as e:
             print(f"[AEGIS API] Failed to load model: {e}")
     else:
@@ -114,8 +118,7 @@ def _classify_score(risk_score: int) -> tuple[str, str, str]:
 
 def analyze_url(url: str, deep: bool = False) -> dict:
     t0 = time.perf_counter()
-    if clf_model is None:
-        load_model()
+    load_model()
 
     url_clean = str(url).strip()
     parsed = urllib.parse.urlparse(url_clean if "://" in url_clean else "http://" + url_clean)

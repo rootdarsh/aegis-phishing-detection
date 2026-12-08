@@ -1,48 +1,48 @@
 {
     "model_type": "AEGIS 2-Level Stacking Ensemble",
-    "optimal_threshold": 0.43,
+    "optimal_threshold": 0.45,
     "meta_weights": {
-        "HistGradientBoosting": 0.7448,
-        "RandomForest": 2.9964,
-        "MLPNeuralNet": 1.1098,
-        "MultiViewTFIDF": 6.5054
+        "HistGradientBoosting": 0.5406,
+        "RandomForest": 3.1269,
+        "MLPNeuralNet": 1.1803,
+        "MultiViewTFIDF": 6.4444
     },
     "dataset": {
-        "total_samples": 25108,
-        "train_samples": 20086,
-        "test_samples": 5022,
-        "legitimate_samples": 12927,
+        "total_samples": 25791,
+        "train_samples": 20632,
+        "test_samples": 5159,
+        "legitimate_samples": 13610,
         "phishing_samples": 12181,
         "feature_count": 38,
         "sources": {
             "huggingface_pirocheto": 11429,
-            "faizann24_real": 7971,
+            "faizann24_real": 7966,
             "tranco_top1m_modern": 2800,
             "phiusiil_phishing": 2196,
+            "faizann24_cloud_legit": 850,
             "openphish_live": 300,
-            "github_cloud_legit": 292,
-            "faizann24_cloud_legit": 120
+            "github_cloud_legit": 250
         },
-        "https_ratio_legit": 0.5975,
+        "https_ratio_legit": 0.5918,
         "https_ratio_phish": 0.4269,
-        "feature_extraction_ms_per_url": 0.1361
+        "feature_extraction_ms_per_url": 0.1305
     },
-    "accuracy": 0.951,
-    "precision": 0.9462,
-    "recall": 0.9532,
-    "f1_score": 0.9497,
-    "roc_auc": 0.9881,
-    "cv_roc_auc_mean": 0.9855,
-    "cv_roc_auc_std": 0.0012,
-    "inference_ms_per_url": 0.1882,
+    "accuracy": 0.9473,
+    "precision": 0.9391,
+    "recall": 0.9499,
+    "f1_score": 0.9445,
+    "roc_auc": 0.9882,
+    "cv_roc_auc_mean": 0.9843,
+    "cv_roc_auc_std": 0.0017,
+    "inference_ms_per_url": 0.1995,
     "confusion_matrix": [
         [
-            2454,
-            132
+            2572,
+            150
         ],
         [
-            114,
-            2322
+            122,
+            2315
         ]
     ],
     "roc_curve": [
@@ -51,116 +51,116 @@
             "tpr": 0.0
         },
         {
-            "fpr": 0.0019,
-            "tpr": 0.6301
+            "fpr": 0.0022,
+            "tpr": 0.5934
         },
         {
-            "fpr": 0.0054,
-            "tpr": 0.7459
+            "fpr": 0.0048,
+            "tpr": 0.7243
         },
         {
-            "fpr": 0.0077,
-            "tpr": 0.7898
+            "fpr": 0.0073,
+            "tpr": 0.7858
         },
         {
-            "fpr": 0.0104,
-            "tpr": 0.8333
+            "fpr": 0.0096,
+            "tpr": 0.8158
         },
         {
-            "fpr": 0.0131,
-            "tpr": 0.8473
+            "fpr": 0.0129,
+            "tpr": 0.8355
         },
         {
-            "fpr": 0.0159,
-            "tpr": 0.8649
+            "fpr": 0.0154,
+            "tpr": 0.8543
         },
         {
-            "fpr": 0.0189,
-            "tpr": 0.8723
+            "fpr": 0.0184,
+            "tpr": 0.8629
         },
         {
-            "fpr": 0.0232,
-            "tpr": 0.8941
+            "fpr": 0.0213,
+            "tpr": 0.8798
         },
         {
-            "fpr": 0.0271,
-            "tpr": 0.9002
+            "fpr": 0.0242,
+            "tpr": 0.8917
         },
         {
-            "fpr": 0.0317,
-            "tpr": 0.9072
+            "fpr": 0.0279,
+            "tpr": 0.9056
         },
         {
-            "fpr": 0.0352,
-            "tpr": 0.9191
+            "fpr": 0.0305,
+            "tpr": 0.9155
         },
         {
-            "fpr": 0.0398,
-            "tpr": 0.9323
+            "fpr": 0.0345,
+            "tpr": 0.927
         },
         {
-            "fpr": 0.0429,
-            "tpr": 0.9405
+            "fpr": 0.0375,
+            "tpr": 0.9352
         },
         {
-            "fpr": 0.0472,
-            "tpr": 0.9487
+            "fpr": 0.0441,
+            "tpr": 0.9417
         },
         {
-            "fpr": 0.0514,
-            "tpr": 0.954
+            "fpr": 0.0522,
+            "tpr": 0.9471
         },
         {
-            "fpr": 0.0584,
-            "tpr": 0.9585
+            "fpr": 0.0595,
+            "tpr": 0.9545
         },
         {
-            "fpr": 0.0704,
-            "tpr": 0.9635
+            "fpr": 0.0628,
+            "tpr": 0.961
         },
         {
-            "fpr": 0.0804,
-            "tpr": 0.9667
+            "fpr": 0.0716,
+            "tpr": 0.9647
         },
         {
-            "fpr": 0.0855,
-            "tpr": 0.9696
+            "fpr": 0.0794,
+            "tpr": 0.9688
         },
         {
-            "fpr": 0.0959,
-            "tpr": 0.9733
+            "fpr": 0.0849,
+            "tpr": 0.9717
         },
         {
-            "fpr": 0.1137,
-            "tpr": 0.977
+            "fpr": 0.0937,
+            "tpr": 0.975
         },
         {
-            "fpr": 0.1381,
-            "tpr": 0.9799
+            "fpr": 0.1179,
+            "tpr": 0.9783
         },
         {
-            "fpr": 0.152,
-            "tpr": 0.9832
+            "fpr": 0.1407,
+            "tpr": 0.9811
         },
         {
-            "fpr": 0.1748,
-            "tpr": 0.986
+            "fpr": 0.158,
+            "tpr": 0.9856
         },
         {
-            "fpr": 0.1918,
-            "tpr": 0.9889
+            "fpr": 0.1833,
+            "tpr": 0.9885
         },
         {
-            "fpr": 0.2425,
-            "tpr": 0.9918
+            "fpr": 0.255,
+            "tpr": 0.991
         },
         {
-            "fpr": 0.2997,
-            "tpr": 0.9947
+            "fpr": 0.2744,
+            "tpr": 0.9943
         },
         {
-            "fpr": 0.4176,
-            "tpr": 0.9975
+            "fpr": 0.3883,
+            "tpr": 0.9971
         },
         {
             "fpr": 1.0,
@@ -170,173 +170,173 @@
     "model_comparison": [
         {
             "model_name": "AEGIS 2-Level Stacking Ensemble",
-            "accuracy": 0.951,
-            "precision": 0.9462,
-            "recall": 0.9532,
-            "f1_score": 0.9497,
-            "roc_auc": 0.9881,
-            "cv_roc_auc_mean": 0.9855,
-            "cv_roc_auc_std": 0.0012,
-            "inference_ms_per_url": 0.1882,
-            "train_seconds": 113.703,
+            "accuracy": 0.9473,
+            "precision": 0.9391,
+            "recall": 0.9499,
+            "f1_score": 0.9445,
+            "roc_auc": 0.9882,
+            "cv_roc_auc_mean": 0.9843,
+            "cv_roc_auc_std": 0.0017,
+            "inference_ms_per_url": 0.1995,
+            "train_seconds": 119.836,
             "confusion_matrix": [
                 [
-                    2454,
-                    132
+                    2572,
+                    150
                 ],
                 [
-                    114,
-                    2322
+                    122,
+                    2315
                 ]
             ]
         },
         {
             "model_name": "Multi-View TF-IDF (Host+Path+Word)",
-            "accuracy": 0.9243,
-            "precision": 0.929,
-            "recall": 0.9138,
-            "f1_score": 0.9214,
-            "roc_auc": 0.981,
-            "cv_roc_auc_mean": 0.9772,
+            "accuracy": 0.917,
+            "precision": 0.9177,
+            "recall": 0.9056,
+            "f1_score": 0.9116,
+            "roc_auc": 0.9797,
+            "cv_roc_auc_mean": 0.9756,
             "cv_roc_auc_std": 0.0,
-            "inference_ms_per_url": 0.1447,
-            "train_seconds": 34.574,
+            "inference_ms_per_url": 0.1483,
+            "train_seconds": 39.928,
             "confusion_matrix": [
                 [
-                    2416,
-                    170
+                    2524,
+                    198
                 ],
                 [
-                    210,
-                    2226
+                    230,
+                    2207
                 ]
             ]
         },
         {
             "model_name": "HistGradientBoosting (38 Lexical)",
-            "accuracy": 0.8885,
-            "precision": 0.8964,
-            "recall": 0.8707,
-            "f1_score": 0.8834,
-            "roc_auc": 0.9587,
-            "cv_roc_auc_mean": 0.9543,
+            "accuracy": 0.8965,
+            "precision": 0.8983,
+            "recall": 0.8806,
+            "f1_score": 0.8893,
+            "roc_auc": 0.9614,
+            "cv_roc_auc_mean": 0.9534,
             "cv_roc_auc_std": 0.0,
-            "inference_ms_per_url": 0.0055,
-            "train_seconds": 8.439,
+            "inference_ms_per_url": 0.006,
+            "train_seconds": 8.414,
             "confusion_matrix": [
                 [
-                    2341,
-                    245
+                    2479,
+                    243
                 ],
                 [
-                    315,
-                    2121
+                    291,
+                    2146
                 ]
             ]
         },
         {
             "model_name": "Random Forest (38 Lexical)",
-            "accuracy": 0.8815,
-            "precision": 0.8843,
-            "recall": 0.8695,
-            "f1_score": 0.8768,
-            "roc_auc": 0.9546,
-            "cv_roc_auc_mean": 0.9523,
+            "accuracy": 0.8891,
+            "precision": 0.8907,
+            "recall": 0.8724,
+            "f1_score": 0.8814,
+            "roc_auc": 0.9587,
+            "cv_roc_auc_mean": 0.9527,
             "cv_roc_auc_std": 0.0,
-            "inference_ms_per_url": 0.0495,
-            "train_seconds": 35.632,
+            "inference_ms_per_url": 0.0491,
+            "train_seconds": 36.53,
             "confusion_matrix": [
                 [
-                    2309,
-                    277
+                    2461,
+                    261
                 ],
                 [
-                    318,
-                    2118
+                    311,
+                    2126
                 ]
             ]
         },
         {
             "model_name": "Neural Network MLP (38 Lexical)",
-            "accuracy": 0.873,
-            "precision": 0.8862,
-            "recall": 0.8469,
-            "f1_score": 0.8661,
-            "roc_auc": 0.9481,
-            "cv_roc_auc_mean": 0.946,
+            "accuracy": 0.8818,
+            "precision": 0.87,
+            "recall": 0.8814,
+            "f1_score": 0.8757,
+            "roc_auc": 0.9538,
+            "cv_roc_auc_mean": 0.9452,
             "cv_roc_auc_std": 0.0,
-            "inference_ms_per_url": 0.0013,
-            "train_seconds": 34.788,
+            "inference_ms_per_url": 0.0017,
+            "train_seconds": 34.716,
             "confusion_matrix": [
                 [
-                    2321,
-                    265
+                    2401,
+                    321
                 ],
                 [
-                    373,
-                    2063
+                    289,
+                    2148
                 ]
             ]
         },
         {
             "model_name": "Logistic Regression (38 Lexical)",
-            "accuracy": 0.775,
-            "precision": 0.802,
-            "recall": 0.7118,
-            "f1_score": 0.7542,
-            "roc_auc": 0.8695,
-            "cv_roc_auc_mean": 0.872,
+            "accuracy": 0.7788,
+            "precision": 0.8136,
+            "recall": 0.6898,
+            "f1_score": 0.7466,
+            "roc_auc": 0.8673,
+            "cv_roc_auc_mean": 0.867,
             "cv_roc_auc_std": 0.0,
-            "inference_ms_per_url": 0.0005,
-            "train_seconds": 0.491,
+            "inference_ms_per_url": 0.0004,
+            "train_seconds": 0.413,
             "confusion_matrix": [
                 [
-                    2158,
-                    428
+                    2337,
+                    385
                 ],
                 [
-                    702,
-                    1734
+                    756,
+                    1681
                 ]
             ]
         }
     ],
     "feature_importances": {
-        "count_slash": 0.2135,
-        "path_length": 0.1599,
-        "longest_token_len": 0.0844,
-        "has_www": 0.0798,
-        "digit_ratio": 0.058,
-        "has_https": 0.0498,
-        "count_dots": 0.0483,
-        "suspicious_word_count": 0.0459,
-        "url_length": 0.0228,
-        "suspicious_ext": 0.0227,
-        "suspicious_tld": 0.0212,
-        "host_digit_ratio": 0.0192,
-        "url_entropy": 0.0185,
-        "count_hyphens": 0.0175,
-        "domain_hyphens": 0.0175,
-        "domain_length": 0.0167,
-        "vowel_ratio_sld": 0.0162,
-        "count_at": 0.0153,
-        "count_digits": 0.013,
-        "domain_entropy": 0.0128,
-        "count_subdomains": 0.0111,
-        "sld_length": 0.0076,
-        "query_length": 0.0054,
-        "is_shared_cloud": 0.0048,
-        "brand_in_path": 0.0042,
-        "count_equal": 0.0036,
-        "count_question": 0.0032,
-        "brand_in_domain": 0.0024,
-        "is_shortened": 0.002,
-        "max_char_repeat": 0.0013,
-        "count_percent": 0.0005,
-        "sld_word_count": 0.0004,
-        "has_port": 0.0003,
+        "count_slash": 0.2124,
+        "path_length": 0.1616,
+        "longest_token_len": 0.0799,
+        "has_www": 0.0723,
+        "digit_ratio": 0.0706,
+        "has_https": 0.0481,
+        "suspicious_word_count": 0.0473,
+        "count_dots": 0.0383,
+        "suspicious_ext": 0.0307,
+        "suspicious_tld": 0.0191,
+        "url_length": 0.0189,
+        "count_hyphens": 0.0187,
+        "vowel_ratio_sld": 0.0185,
+        "count_digits": 0.0173,
+        "host_digit_ratio": 0.0171,
+        "url_entropy": 0.0155,
+        "domain_hyphens": 0.0149,
+        "domain_length": 0.0146,
+        "domain_entropy": 0.0126,
+        "count_at": 0.0117,
+        "count_subdomains": 0.0116,
+        "query_length": 0.0114,
+        "sld_length": 0.0092,
+        "brand_in_path": 0.0062,
+        "is_shared_cloud": 0.006,
+        "count_question": 0.0049,
+        "count_equal": 0.0022,
+        "brand_in_domain": 0.002,
+        "is_shortened": 0.0018,
+        "sld_word_count": 0.0017,
+        "max_char_repeat": 0.0017,
+        "count_percent": 0.0006,
+        "has_double_slash_in_path": 0.0003,
         "http_in_path_or_query": 0.0002,
-        "has_double_slash_in_path": 0.0002,
+        "has_port": 0.0001,
         "https_token_in_domain": 0.0,
         "has_ip": 0.0,
         "has_punycode": 0.0
@@ -363,7 +363,7 @@
         "host_digit_ratio": 0.0,
         "max_char_repeat": 2.0,
         "vowel_ratio_sld": 0.375,
-        "url_entropy": 4.0948,
+        "url_entropy": 4.1008,
         "domain_entropy": 2.75,
         "has_https": 1.0,
         "has_www": 0.0,

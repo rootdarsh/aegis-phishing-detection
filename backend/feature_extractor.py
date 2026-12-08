@@ -483,13 +483,24 @@ def extract_features_from_url(url: str) -> dict:
     }
 
 
+TRUSTED_AUTHORITY_SUFFIXES = (
+    ".edu", ".gov", ".mil",
+    ".gov.in", ".nic.in", ".ac.in", ".edu.in", ".res.in",
+    ".gov.uk", ".ac.uk",
+    ".gov.au", ".edu.au",
+    ".gc.ca", ".gov.ca",
+    ".gov.sg", ".edu.sg",
+    ".go.jp", ".ac.jp",
+)
+
+
 def is_trusted_authority(domain: str) -> bool:
-    """Check if domain is an established trusted authority or educational domain."""
+    """Check if domain is an established trusted authority or restricted sovereign/academic domain."""
     domain = domain.lower().split(":")[0].strip(".")
     for td in TRUSTED_DOMAINS:
         if domain == td or domain.endswith("." + td):
             return True
-    if domain.endswith((".edu", ".gov", ".ac.in", ".edu.in")):
+    if domain.endswith(TRUSTED_AUTHORITY_SUFFIXES):
         return True
     return False
 

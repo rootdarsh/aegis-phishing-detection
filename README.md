@@ -29,12 +29,12 @@ Traditional browser defenses rely heavily on centralized blocklists that can lag
                           ▼
              [ FastAPI Microservice (v2.1) ]
               ├── Layer 1: Structural & Entropy Extractor (38 Lexical/Positional Features)
-              ├── Layer 2: Authority Whitelist & Context-Gated Brand Hunter (Cloud Suffix Aware)
-              ├── Layer 3: 2-Level OOF Stacking Ensemble (HGB + RF + MLP + Multi-View TF-IDF)
+              ├── Layer 2: Sovereign Authority Whitelist & Context-Gated Brand Hunter (Cloud Suffix Aware)
+              ├── Layer 3: 2-Level OOF Stacking Ensemble (HGB + RF + MLP + Platform-Neutral TF-IDF)
               ├── Layer 4: Per-URL Counterfactual Feature & N-Gram Explainability (XAI)
               ├── Layer 5: Live RDAP / WHOIS Domain Registration Age Lookup
               ├── Layer 6: Live SSL / TLS Certificate Chain & Issuer Audit
-              ├── Layer 7: Multi-Hop Redirect Unfurler, HTML Password Check & CV Favicon dHash
+              ├── Layer 7: Multi-Hop Redirect Unfurler, HTML/Static PDF Check & CV Favicon dHash
               ├── + Multi-Modal: OpenCV QR "Quishing" Decoder & Bait Message Analyzer
               └── + Threat Intel: Concurrent Lookalike Domain DNS Radar
                           │
@@ -63,19 +63,19 @@ Traditional browser defenses rely heavily on centralized blocklists that can lag
 
 ## 🔬 Real-World Dataset & Empirical Model Benchmarks
 
-Trained and evaluated on **25,108 deduplicated real-world URLs** (`12,927` legitimate + `12,181` phishing) curated from HuggingFace `pirocheto/phishing-url` (`11,429`), `faizann24` (`7,971` + `120` cloud legit), **Tranco Top 1M** (`2,800`), **PhiUSIIL** phishing (`2,196`), live **OpenPhish** feeds (`300`), and **GitHub** cloud-hosted legit URLs (`292`) (`80/20` stratified split: `20,086` train / `5,022` held-out test; `0.1361 ms/URL` feature extraction).
+Trained and evaluated on **25,791 deduplicated real-world URLs** (`13,610` legitimate + `12,181` phishing, balanced across cloud hosting `is_shared_cloud == 1`) curated from HuggingFace `pirocheto/phishing-url` (`11,429`), `faizann24` (`7,966` + `850` cloud legit), **Tranco Top 1M** (`2,800`), **PhiUSIIL** phishing (`2,196`), live **OpenPhish** feeds (`300`), and **GitHub** cloud-hosted legit URLs (`250`) (`80/20` stratified split: `20,632` train / `5,159` held-out test; `0.1305 ms/URL` feature extraction).
 
 | Model | Test Accuracy | Precision | Recall | F1-Score | Test ROC-AUC | 5-Fold CV AUC | Inference (ms/URL) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression (38 Lexical) | 77.50% | 80.20% | 71.18% | 75.42% | 0.8695 | — | 0.0005 ms |
-| Neural Network MLP (38 Lexical) | 87.30% | 88.62% | 84.69% | 86.61% | 0.9481 | — | 0.0013 ms |
-| Random Forest (38 Lexical) | 88.15% | 88.43% | 86.95% | 87.68% | 0.9546 | — | 0.0495 ms |
-| HistGradientBoosting (38 Lexical) | 88.85% | 89.64% | 87.07% | 88.34% | 0.9587 | — | 0.0055 ms |
-| Multi-View TF-IDF (Host+Path+Word) | 92.43% | 92.90% | 91.38% | 92.14% | 0.9810 | — | 0.1447 ms |
-| **AEGIS 2-Level Stacking Ensemble** | **95.10%** | **94.62%** | **95.32%** | **94.97%** | **0.9881** | **0.9855** | **0.1882 ms** |
+| Logistic Regression (38 Lexical) | 77.88% | 81.36% | 68.98% | 74.66% | 0.8673 | 0.8670 | 0.0004 ms |
+| Neural Network MLP (38 Lexical) | 88.18% | 87.00% | 88.14% | 87.57% | 0.9538 | 0.9452 | 0.0017 ms |
+| Random Forest (38 Lexical) | 88.91% | 89.07% | 87.24% | 88.14% | 0.9587 | 0.9527 | 0.0491 ms |
+| HistGradientBoosting (38 Lexical) | 89.65% | 89.83% | 88.06% | 88.93% | 0.9614 | 0.9534 | 0.0060 ms |
+| Multi-View TF-IDF (Host+Path+Word) | 91.70% | 91.77% | 90.56% | 91.16% | 0.9797 | 0.9756 | 0.1483 ms |
+| **AEGIS 2-Level Stacking Ensemble** | **94.73%** | **93.91%** | **94.99%** | **94.45%** | **0.9882** | **0.9843** | **0.1995 ms** |
 
-- **Held-Out Confusion Matrix (`5,022` Test URLs):** `[[2454, 132], [114, 2322]]` (`0.43` calibrated meta-learner threshold).
-- **Top Predictive Lexical Features (Permutation Importance):** `count_slash`, `path_length`, `longest_token_len`, `has_www`, `digit_ratio`, `has_https`, `count_dots`, and `suspicious_word_count`.
+- **Held-Out Confusion Matrix (`5,159` Test URLs):** `[[2572, 150], [122, 2315]]` (`0.45` calibrated meta-learner threshold).
+- **Top Predictive Lexical Features (Permutation Importance):** `count_slash`, `path_length`, `longest_token_len`, `has_www`, `digit_ratio`, `has_https`, `suspicious_word_count`, and `count_dots`.
 
 ---
 

@@ -81,31 +81,35 @@ def fetch_real_dataset() -> pd.DataFrame:
     ], ignore_index=True)
     df_phi = pd.DataFrame({"url": phi_sel["URL"].tolist(), "label": 1, "source": "phiusiil_phishing"})
 
-    # Collect genuine public cloud-hosted sites (GitHub Pages, Cloudflare Pages, Vercel, Netlify)
+    # Collect genuine public cloud-hosted sites (GitHub Pages, Cloudflare Pages, Vercel, Netlify, etc.)
     legit_cloud_urls = set()
     gh_queries = [
-        ("github-pages", "github.io", 1),
-        ("github-pages", "github.io", 2),
-        ("cloudflare-pages", "pages.dev", 1),
-        ("cloudflare-pages", "pages.dev", 2),
-        ("vercel", "vercel.app", 1),
-        ("vercel", "vercel.app", 2),
-        ("netlify", "netlify.app", 1),
-        ("netlify", "netlify.app", 2),
+        ("topic:github-pages stars:>3", "github.io", 1, True),
+        ("pages.dev stars:>1", "pages.dev", 1, False),
+        ("pages.dev stars:>1", "pages.dev", 2, False),
+        ("pages.dev stars:>1", "pages.dev", 3, False),
+        ("vercel.app stars:>5", "vercel.app", 1, False),
+        ("netlify.app stars:>5", "netlify.app", 1, False),
+        ("appspot.com stars:>5", "appspot.com", 1, False),
+        ("workers.dev stars:>2", "workers.dev", 1, False),
+        ("streamlit.app stars:>2", "streamlit.app", 1, False),
     ]
-    for topic, suf, page in gh_queries:
+    for query, suf, page, allow_gh_pages in gh_queries:
         try:
             gr = requests.get(
-                f"https://api.github.com/search/repositories?q=topic:{topic}+stars:>3&per_page=100&page={page}",
+                "https://api.github.com/search/repositories",
+                params={"q": query, "per_page": 100, "page": page},
                 timeout=10,
                 headers={"Accept": "application/vnd.github+json"},
             )
             if gr.status_code == 200:
                 for it in gr.json().get("items", []):
                     hp = (it.get("homepage") or "").strip()
-                    if suf in hp.lower() and hp.startswith(("http://", "https://")):
+                    if suf in hp.lower():
+                        if not hp.lower().startswith(("http://", "https://")):
+                            hp = "https://" + hp
                         legit_cloud_urls.add(hp)
-                    elif topic == "github-pages" and it.get("has_pages"):
+                    elif allow_gh_pages and it.get("has_pages"):
                         owner = (it.get("owner") or {}).get("login", "").lower()
                         name = it.get("name", "")
                         if owner and name:
@@ -149,8 +153,8 @@ def fetch_real_dataset() -> pd.DataFrame:
         pd.DataFrame({"url": [_norm(u) for u in fz_bad], "label": 1, "source": "faizann24_real"}),
     ], ignore_index=True)
 
-    # Also add 120 legitimate blogspot/cloud URLs from faizann24 so shared-cloud legit matches phish count
-    fz_cloud_good = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"blogspot\.com|wordpress\.com", case=False, na=False))].sample(n=120, random_state=42)["url"].tolist()
+    # Also add 850 legitimate blogspot/cloud URLs from faizann24 so shared-cloud legit matches phish count (~1200/1200)
+    fz_cloud_good = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"blogspot\.com|wordpress\.com|github\.io|appspot\.com", case=False, na=False))].sample(n=850, random_state=42)["url"].tolist()
     df_fz_cloud = pd.DataFrame({"url": [_norm(u) for u in fz_cloud_good], "label": 0, "source": "faizann24_cloud_legit"})
 
     combined = pd.concat([df_hf, df_op, df_phi, df_cloud_legit, df_fz_cloud, df_tranco, df_fz], ignore_index=True)
