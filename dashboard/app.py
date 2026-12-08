@@ -89,13 +89,13 @@ with st.sidebar:
 
     st.markdown("### 🛡️ 7-Layer + Multi-Modal Stack")
     st.markdown("""
-    - **L1:** Lexical Parser (`28 URL features`)
-    - **L2:** Brand Hunter (`Homoglyphs + Edit Dist`)
-    - **L3:** Hybrid ML (`HGB + Char N-Gram TF-IDF`)
+    - **L1:** Lexical & Positional (`38 URL features`)
+    - **L2:** Context-Gated Brand Hunter (`Homoglyphs + Edit Dist`)
+    - **L3:** 2-Level Stacking ML (`HGB + RF + MLP + Multi-View TF-IDF`)
     - **L4:** Counterfactual XAI (`Per-URL deltas`)
-    - **L5:** RDAP / WHOIS Domain Age Lookup
+    - **L5:** RDAP / WHOIS Domain Age & Cloud Check
     - **L6:** Live SSL / TLS Certificate Chain Audit
-    - **L7:** Redirect Unfurler & **CV Favicon dHash**
+    - **L7:** Redirect Unfurler, DOM Check & **CV Favicon dHash**
     - **+ QR:** OpenCV Quishing & Bait Message Scanner
     - **+ DNS:** Proactive Lookalike Domain Radar
     """)
@@ -228,11 +228,11 @@ with tab_scan:
             st.progress(min(max(risk_score, 0), 100) / 100.0)
 
             if model_scores.get("hybrid_probability") is not None:
-                st.markdown("**ML Ensemble Breakdown:**")
+                st.markdown("**ML Stacking Ensemble Breakdown:**")
                 st.caption(
-                    f"Hybrid: `{model_scores['hybrid_probability']:.2%}` | "
-                    f"Lexical GBDT: `{model_scores.get('lexical_gbdt_probability', 0) or 0:.2%}` | "
-                    f"Char N-Gram: `{model_scores.get('char_ngram_probability', 0) or 0:.2%}`"
+                    f"Meta-Stack: `{model_scores['hybrid_probability']:.2%}` | "
+                    f"Lexical HGB: `{model_scores.get('lexical_gbdt_probability', 0) or 0:.2%}` | "
+                    f"Multi-View NLP: `{model_scores.get('char_ngram_probability', 0) or 0:.2%}`"
                 )
 
         with rc2:
@@ -569,3 +569,9 @@ with tab_metrics:
                 f"**HTTPS Balance:** Legitimate `{ds.get('https_ratio_legit', 0)*100:.1f}%` HTTPS vs. "
                 f"Phishing `{ds.get('https_ratio_phish', 0)*100:.1f}%` HTTPS"
             )
+
+        roc_pts = metrics.get("roc_curve", [])
+        if roc_pts:
+            st.markdown("#### 📉 Receiver Operating Characteristic (ROC Curve)")
+            roc_df = pd.DataFrame(roc_pts).rename(columns={"fpr": "False Positive Rate", "tpr": "True Positive Rate"}).set_index("False Positive Rate")
+            st.line_chart(roc_df)

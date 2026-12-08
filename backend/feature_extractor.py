@@ -9,25 +9,40 @@ SUSPICIOUS_KEYWORDS = [
     r"\baccount\b", r"\bsignin\b", r"\bconfirm\b", r"\bpassword\b",
     r"\bwallet\b", r"\bfree-bonus\b", r"\bclaim-reward\b", r"\bbilling\b",
     r"\bauthenticate\b", r"\bwebscr\b", r"\bcmd\b", r"\bdispatch\b",
-    r"\bsecure\b", r"\brecover\b", r"\bsuspended\b", r"\bkyc\b"
+    r"\bsecure\b", r"\brecover\b", r"\bsuspended\b", r"\bkyc\b",
+    r"\bshipping\b", r"\bpayroll\b", r"\binvoice\b",
 ]
+
+CREDENTIAL_TOKENS = {
+    "login", "signin", "verify", "verification", "update", "confirm",
+    "password", "passwd", "auth", "authenticate", "wallet", "recover",
+    "suspended", "kyc", "billing", "security", "webscr", "credential", "otp",
+}
 
 SUSPICIOUS_TLDS = {
     "tk", "ml", "ga", "cf", "gq", "xyz", "top", "club", "online",
     "site", "work", "icu", "buzz", "rest", "cyou", "cfd", "sbs", "sy",
-    "cam", "click", "link", "live", "support"
+    "cam", "click", "link", "live", "support", "cc",
 }
 
 MULTI_PART_TLDS = {
     "co.in", "edu.in", "ac.in", "gov.in", "net.in", "org.in",
     "co.uk", "org.uk", "ac.uk", "gov.uk",
     "com.au", "net.au", "org.au", "edu.au",
-    "co.jp", "ne.jp", "or.jp", "com.br", "com.mx", "com.sg"
+    "co.jp", "ne.jp", "or.jp", "com.br", "com.mx", "com.sg",
+}
+
+# Multi-tenant developer & static hosting suffixes (Public Suffix behavior)
+CLOUD_HOSTING_SUFFIXES = {
+    "pages.dev", "github.io", "vercel.app", "netlify.app",
+    "herokuapp.com", "onrender.com", "firebaseapp.com", "web.app",
+    "appspot.com", "azurewebsites.net", "replit.app", "workers.dev",
+    "glitch.me", "blogspot.com", "s3.amazonaws.com",
 }
 
 SHORTENER_DOMAINS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd",
-    "buff.ly", "adf.ly", "tiny.cc", "lnkd.in", "cutt.ly", "rb.gy", "shorturl.at"
+    "buff.ly", "adf.ly", "tiny.cc", "lnkd.in", "cutt.ly", "rb.gy", "shorturl.at",
 }
 
 # High-trust authoritative domains (AEGIS Layer 2 Whitelist)
@@ -38,11 +53,12 @@ TRUSTED_DOMAINS = {
     "netflix.com", "spotify.com", "medium.com", "cloudflare.com", "python.org",
     "paypal.com", "facebook.com", "instagram.com", "binance.com", "sbi.co.in",
     "onlinesbi.sbi", "hdfcbank.com", "icicibank.com", "arxiv.org", "ieee.org",
-    "huggingface.co", "kaggle.com", "coursera.org", "mit.edu", "stanford.edu"
+    "huggingface.co", "kaggle.com", "coursera.org", "mit.edu", "stanford.edu",
+    "steamcommunity.com",
 }
 
-# Targeted Brands for Active Impersonation & Typosquatting Hunter
-TARGET_BRANDS = {
+# Strict High-Risk Financial / Identity Targets
+HIGH_RISK_BRANDS = {
     "paypal": "paypal.com",
     "google": "google.com",
     "microsoft": "microsoft.com",
@@ -51,17 +67,26 @@ TARGET_BRANDS = {
     "netflix": "netflix.com",
     "instagram": "instagram.com",
     "facebook": "facebook.com",
+    "linkedin": "linkedin.com",
     "binance": "binance.com",
     "cashapp": "cash.app",
     "roblox": "roblox.com",
     "chase": "chase.com",
     "wellsfargo": "wellsfargo.com",
-    "vit": "vit.edu",
     "sbi": "sbi.co.in",
     "hdfc": "hdfcbank.com",
     "icici": "icicibank.com",
-    "github": "github.com"
+    "github": "github.com",
 }
+
+# Community / Academic / Non-Financial Entities (require credential intent to flag)
+COMMUNITY_BRANDS = {
+    "vit": "vit.edu",
+}
+
+TARGET_BRANDS = {**HIGH_RISK_BRANDS, **COMMUNITY_BRANDS}
+
+SUSPICIOUS_EXTENSIONS = (".php", ".htm", ".html", ".asp", ".aspx", ".exe", ".zip", ".scr")
 
 IP_PATTERN = re.compile(
     r"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
@@ -70,10 +95,12 @@ IP_PATTERN = re.compile(
 FEATURE_NAMES = [
     "url_length",
     "domain_length",
+    "sld_length",
     "path_length",
     "query_length",
     "count_subdomains",
     "longest_token_len",
+    "sld_word_count",
     "count_dots",
     "count_hyphens",
     "domain_hyphens",
@@ -85,22 +112,30 @@ FEATURE_NAMES = [
     "count_digits",
     "digit_ratio",
     "host_digit_ratio",
+    "max_char_repeat",
+    "vowel_ratio_sld",
+    "url_entropy",
+    "domain_entropy",
     "has_https",
+    "has_www",
     "https_token_in_domain",
+    "http_in_path_or_query",
     "has_ip",
     "has_punycode",
     "is_shortened",
     "has_double_slash_in_path",
     "has_port",
-    "url_entropy",
-    "domain_entropy",
     "suspicious_word_count",
     "suspicious_tld",
+    "is_shared_cloud",
+    "brand_in_domain",
+    "brand_in_path",
+    "suspicious_ext",
 ]
 
 
 def shannon_entropy(text: str) -> float:
-    """Compute Shannon character entropy (bits per character) for randomness/DGA detection."""
+    """Compute Shannon character entropy (bits per character) for randomness detection."""
     if not text:
         return 0.0
     length = len(text)
@@ -109,29 +144,47 @@ def shannon_entropy(text: str) -> float:
     return round(entropy, 4)
 
 
-def extract_registrable_parts(domain: str) -> tuple[str, str, str, int]:
+def extract_registrable_parts(domain: str) -> tuple[str, str, str, int, int]:
     """
-    Split domain into (registrable_domain, sld_label, tld_suffix, subdomain_count).
-    Handles common two-part public suffixes such as .co.in, .edu.in, .co.uk.
+    Split domain into:
+      (registrable_domain, sld_label, tld_suffix, subdomain_count, is_shared_cloud)
+    Correctly handles both multi-part ccTLDs (.co.in, .co.uk) and multi-tenant
+    developer/cloud hosting suffixes (.pages.dev, .github.io, .vercel.app, etc.).
     """
     clean = domain.lower().split(":")[0].strip(".")
     parts = [p for p in clean.split(".") if p]
     if len(parts) < 2:
-        return clean, clean, "", 0
+        return clean, clean, "", 0, 0
 
     last_two = ".".join(parts[-2:])
+    last_three = ".".join(parts[-3:]) if len(parts) >= 3 else ""
+
+    if last_three in CLOUD_HOSTING_SUFFIXES and len(parts) >= 4:
+        tld = last_three
+        sld = parts[-4]
+        registrable = ".".join(parts[-4:])
+        sub_count = max(0, len(parts) - 4)
+        return registrable, sld, tld, sub_count, 1
+
+    if last_two in CLOUD_HOSTING_SUFFIXES and len(parts) >= 3:
+        tld = last_two
+        sld = parts[-3]
+        registrable = ".".join(parts[-3:])
+        sub_count = max(0, len(parts) - 3)
+        return registrable, sld, tld, sub_count, 1
+
     if last_two in MULTI_PART_TLDS and len(parts) >= 3:
         tld = last_two
         sld = parts[-3]
         registrable = ".".join(parts[-3:])
         sub_count = max(0, len(parts) - 3)
-    else:
-        tld = parts[-1]
-        sld = parts[-2]
-        registrable = ".".join(parts[-2:])
-        sub_count = max(0, len(parts) - 2)
+        return registrable, sld, tld, sub_count, 0
 
-    return registrable, sld, tld, sub_count
+    tld = parts[-1]
+    sld = parts[-2]
+    registrable = ".".join(parts[-2:])
+    sub_count = max(0, len(parts) - 2)
+    return registrable, sld, tld, sub_count, 0
 
 
 def levenshtein_distance(s1: str, s2: str) -> int:
@@ -156,7 +209,7 @@ def normalize_homoglyphs(text: str) -> str:
     """Normalizes visual character substitutions (e.g. paypa1 -> paypal, rn -> m)."""
     substitutions = {
         "0": "o", "1": "l", "3": "e", "4": "a", "5": "s",
-        "8": "b", "@": "a", "vv": "w", "rn": "m", "cl": "d"
+        "8": "b", "@": "a", "vv": "w", "rn": "m", "cl": "d",
     }
     t = text.lower()
     for k, v in substitutions.items():
@@ -164,77 +217,141 @@ def normalize_homoglyphs(text: str) -> str:
     return t
 
 
+def _has_credential_context(url_str: str, host_tokens: set[str]) -> bool:
+    path_query_tokens = set(re.split(r"[^a-z0-9]+", url_str.lower()))
+    all_tokens = host_tokens | path_query_tokens
+    return bool(all_tokens & CREDENTIAL_TOKENS)
+
+
 def detect_brand_impersonation(domain: str, url: str) -> dict:
     """
-    Active Brand Impersonation & Typosquatting Hunter.
-    Uses token-bounded matching and homoglyph normalization to prevent substring
-    false positives (e.g., 'vitamin.com' will never trigger on 'vit').
+    Context-Aware Brand Impersonation & Typosquatting Hunter.
+    - Separates hosting suffixes (.github.io, .pages.dev) before inspecting brand tokens
+      so `student-portal.github.io` does not trigger `Spoofing GitHub`.
+    - Requires credential intent before flagging community/college mentions such as
+      `vit-tt.pages.dev`.
     """
     domain = domain.lower().split(":")[0].strip(".")
     if not domain or IP_PATTERN.match(domain):
         return {"is_impersonation": False}
 
-    # Check if host itself is the genuine official brand domain
-    for brand, official in TARGET_BRANDS.items():
+    for _, official in TARGET_BRANDS.items():
         if domain == official or domain.endswith("." + official):
             return {"is_impersonation": False}
 
-    _, core_label, _, _ = extract_registrable_parts(domain)
-    normalized_core = normalize_homoglyphs(core_label)
-    normalized_full = normalize_homoglyphs(domain)
-    domain_tokens = set(re.split(r"[^a-z0-9]+", normalized_full))
-    raw_tokens = set(re.split(r"[^a-z0-9]+", domain))
+    _, core_label, tld_suffix, _, is_shared_cloud = extract_registrable_parts(domain)
 
-    for brand, official in TARGET_BRANDS.items():
-        # Case A1: Exact visual homoglyph match on SLD (e.g., paypa1.com -> paypal, v1t.com -> vit)
+    # Strip hosting/TLD suffix when tokenizing host so `.github.io` never triggers `"github"`
+    host_prefix = domain[: -(len(tld_suffix) + 1)] if tld_suffix and domain.endswith("." + tld_suffix) else domain
+    normalized_core = normalize_homoglyphs(core_label)
+    normalized_prefix = normalize_homoglyphs(host_prefix)
+    domain_tokens = set(re.split(r"[^a-z0-9]+", normalized_prefix)) - {""}
+    raw_tokens = set(re.split(r"[^a-z0-9]+", host_prefix)) - {""}
+
+    parsed = urllib.parse.urlparse(url if "://" in url else "http://" + url)
+    path_query = (parsed.path or "") + " " + (parsed.query or "")
+    path_tokens = set(re.split(r"[^a-z0-9]+", path_query.lower())) - {""}
+    credential_ctx = _has_credential_context(url, domain_tokens)
+
+    # First check high-confidence structural brand spoofing across HIGH_RISK_BRANDS
+    for brand, official in HIGH_RISK_BRANDS.items():
         if normalized_core == brand and core_label != brand:
             return {
                 "is_impersonation": True,
+                "high_confidence": True,
                 "spoofed_brand": brand.capitalize(),
                 "official_domain": official,
                 "technique": "Visual Homoglyph Substitution",
                 "penalty": 55,
             }
 
-        # Case A2: Unofficial TLD brand clone (e.g., paypal.xyz, roblox.com.sy)
-        if core_label == brand and not (domain == official or domain.endswith("." + official)):
+        if not is_shared_cloud and core_label == brand and not (domain == official or domain.endswith("." + official)):
             return {
                 "is_impersonation": True,
+                "high_confidence": True,
                 "spoofed_brand": brand.capitalize(),
                 "official_domain": official,
                 "technique": "Unofficial Domain / TLD Spoofing",
                 "penalty": 50,
             }
 
-        # Case A3: Visual Typosquatting (Levenshtein distance 1-2 on brands with len >= 5,
-        # or distance 1 for len == 4, avoiding 3-letter brand over-triggering)
         max_dist = 2 if len(brand) >= 5 else (1 if len(brand) == 4 else 0)
         if max_dist > 0:
             dist = levenshtein_distance(normalized_core, brand)
             if 1 <= dist <= max_dist:
                 return {
                     "is_impersonation": True,
+                    "high_confidence": True,
                     "spoofed_brand": brand.capitalize(),
                     "official_domain": official,
                     "technique": f"Visual Typosquatting (Edit Distance: {dist})",
                     "penalty": 55,
                 }
 
-        # Case B: Exact token-based Brand Squatting in hostname/subdomains
-        # e.g., paypal-security.top -> tokens {'paypal', 'security', 'top'}
-        # Safe against false positives like 'vitamin.com' -> {'vitamin', 'com'}
-        if brand in domain_tokens or (len(brand) >= 5 and brand in normalized_full):
-            # Guard against legitimate multi-word brands where raw domain differs cleanly
+        # Brand token inside hostname on non-official domain
+        if brand in domain_tokens or (len(brand) >= 5 and brand in normalized_prefix):
             if brand in domain_tokens or brand in raw_tokens or normalized_core != core_label:
-                return {
-                    "is_impersonation": True,
-                    "spoofed_brand": brand.capitalize(),
-                    "official_domain": official,
-                    "technique": "Unauthorized Brand Token in Hostname",
-                    "penalty": 50,
-                }
+                # On shared cloud hosting (pages.dev / github.io), require credential context or token combo
+                if not is_shared_cloud or credential_ctx:
+                    return {
+                        "is_impersonation": True,
+                        "high_confidence": True,
+                        "spoofed_brand": brand.capitalize(),
+                        "official_domain": official,
+                        "technique": "Unauthorized Brand Token in Hostname",
+                        "penalty": 50,
+                    }
+
+        # Brand token spoofed inside URL path on unrelated domain (e.g. /lds/Linkedin/Linkedin/)
+        if brand in path_tokens and not is_shared_cloud:
+            return {
+                "is_impersonation": True,
+                "high_confidence": credential_ctx,
+                "spoofed_brand": brand.capitalize(),
+                "official_domain": official,
+                "technique": "Target Brand Token Embedded in URL Path",
+                "penalty": 35 if credential_ctx else 20,
+            }
+
+    # Community/college brands: only alert if homoglyph spoofing or credential context exists
+    for brand, official in COMMUNITY_BRANDS.items():
+        if normalized_core == brand and core_label != brand:
+            return {
+                "is_impersonation": True,
+                "high_confidence": True,
+                "spoofed_brand": brand.upper(),
+                "official_domain": official,
+                "technique": "Visual Homoglyph Substitution",
+                "penalty": 50,
+            }
+        if brand in domain_tokens and credential_ctx:
+            return {
+                "is_impersonation": True,
+                "high_confidence": True,
+                "spoofed_brand": brand.upper(),
+                "official_domain": official,
+                "technique": "Institutional Brand + Credential Context",
+                "penalty": 45,
+            }
 
     return {"is_impersonation": False}
+
+
+def _max_char_repeat(text: str) -> int:
+    best = 0
+    cur = 0
+    prev = ""
+    for ch in text:
+        if ch.isalnum() and ch == prev:
+            cur += 1
+        elif ch.isalnum():
+            cur = 1
+        else:
+            cur = 0
+        prev = ch
+        if cur > best:
+            best = cur
+    return best
 
 
 def extract_features_from_url(url: str) -> dict:
@@ -254,10 +371,12 @@ def extract_features_from_url(url: str) -> dict:
     query = parsed.query or ""
 
     has_ip = 1 if IP_PATTERN.match(domain) else 0
-    _, _, tld, count_subdomains = extract_registrable_parts(domain)
+    _, sld, tld, count_subdomains, is_shared_cloud = extract_registrable_parts(domain)
     if has_ip:
         count_subdomains = 0
         tld = ""
+        sld = domain
+        is_shared_cloud = 0
 
     count_dots = url_str.count(".")
     count_hyphens = url_str.count("-")
@@ -276,9 +395,12 @@ def extract_features_from_url(url: str) -> dict:
     host_digit_ratio = round(host_digits / dom_len, 4)
 
     has_https = 1 if url_str.lower().startswith("https://") else 0
+    has_www = 1 if domain.startswith("www.") else 0
     https_token_in_domain = 1 if "https" in domain else 0
-    is_shortened = 1 if domain in SHORTENER_DOMAINS else 0
+    path_query_lower = (path + "?" + query).lower()
+    http_in_path_or_query = 1 if ("http://" in path_query_lower or "https://" in path_query_lower) else 0
 
+    is_shortened = 1 if domain in SHORTENER_DOMAINS else 0
     lower_url = url_str.lower()
     suspicious_word_count = sum(
         1 for kw_pattern in SUSPICIOUS_KEYWORDS if re.search(kw_pattern, lower_url)
@@ -291,18 +413,43 @@ def extract_features_from_url(url: str) -> dict:
 
     tokens = [t for t in re.split(r"[^a-zA-Z0-9]+", url_str) if t]
     longest_token_len = max((len(t) for t in tokens), default=0)
+    sld_words = [t for t in re.split(r"[^a-zA-Z0-9]+", sld) if t]
 
     url_entropy = shannon_entropy(url_str)
-    domain_entropy = shannon_entropy(domain)
+    # Measure domain entropy strictly on the app/SLD label (avoids inflating cloud suffixes)
+    domain_entropy = shannon_entropy(sld)
     suspicious_tld = 1 if tld in SUSPICIOUS_TLDS else 0
+
+    sld_alpha = [c for c in sld.lower() if c.isalpha()]
+    vowel_ratio_sld = round(sum(1 for c in sld_alpha if c in "aeiou") / max(len(sld_alpha), 1), 4)
+    max_repeat = _max_char_repeat(domain)
+
+    # Positional brand signals (without false-triggering on the official brand itself)
+    host_prefix = domain[: -(len(tld) + 1)] if tld and domain.endswith("." + tld) else domain
+    host_tokens = set(re.split(r"[^a-z0-9]+", normalize_homoglyphs(host_prefix))) - {""}
+    path_tokens = set(re.split(r"[^a-z0-9]+", (path + " " + query).lower())) - {""}
+
+    is_official_brand_host = any(
+        domain == official or domain.endswith("." + official)
+        for official in HIGH_RISK_BRANDS.values()
+    )
+    brand_in_domain = (
+        0 if is_official_brand_host else (1 if (host_tokens & set(HIGH_RISK_BRANDS.keys())) else 0)
+    )
+    brand_in_path = (
+        0 if is_official_brand_host else (1 if (path_tokens & set(HIGH_RISK_BRANDS.keys())) else 0)
+    )
+    suspicious_ext = 1 if path.lower().endswith(SUSPICIOUS_EXTENSIONS) else 0
 
     return {
         "url_length": len(url_str),
         "domain_length": len(domain),
+        "sld_length": len(sld),
         "path_length": path_len,
         "query_length": query_len,
         "count_subdomains": count_subdomains,
         "longest_token_len": longest_token_len,
+        "sld_word_count": len(sld_words),
         "count_dots": count_dots,
         "count_hyphens": count_hyphens,
         "domain_hyphens": domain_hyphens,
@@ -314,17 +461,25 @@ def extract_features_from_url(url: str) -> dict:
         "count_digits": digits,
         "digit_ratio": digit_ratio,
         "host_digit_ratio": host_digit_ratio,
+        "max_char_repeat": max_repeat,
+        "vowel_ratio_sld": vowel_ratio_sld,
+        "url_entropy": url_entropy,
+        "domain_entropy": domain_entropy,
         "has_https": has_https,
+        "has_www": has_www,
         "https_token_in_domain": https_token_in_domain,
+        "http_in_path_or_query": http_in_path_or_query,
         "has_ip": has_ip,
         "has_punycode": has_punycode,
         "is_shortened": is_shortened,
         "has_double_slash_in_path": has_double_slash,
         "has_port": has_port,
-        "url_entropy": url_entropy,
-        "domain_entropy": domain_entropy,
         "suspicious_word_count": suspicious_word_count,
         "suspicious_tld": suspicious_tld,
+        "is_shared_cloud": is_shared_cloud,
+        "brand_in_domain": brand_in_domain,
+        "brand_in_path": brand_in_path,
+        "suspicious_ext": suspicious_ext,
     }
 
 
@@ -358,18 +513,20 @@ def get_heuristic_reasons(features: dict, url: str) -> list[str]:
         reasons.append("Uses Punycode (xn--) indicating a potential Internationalized Homograph attack.")
     if features.get("https_token_in_domain"):
         reasons.append("Deceptive 'https' token embedded inside hostname to mimic secure transport.")
+    if features.get("brand_in_path"):
+        reasons.append("Target brand name embedded inside URL path on an unrelated host.")
     if features.get("suspicious_tld"):
         reasons.append("Hosted on a high-abuse / low-cost TLD commonly leveraged in disposable phishing kits.")
     if features.get("count_subdomains", 0) >= 3:
         reasons.append(f"Abnormally deep subdomain nesting ({features['count_subdomains']} subdomains).")
-    if features.get("domain_hyphens", 0) >= 2:
-        reasons.append(f"Multiple hyphens inside hostname ({features['domain_hyphens']}) suggesting brand/keyword stuffing.")
+    if features.get("domain_hyphens", 0) >= 2 and features.get("suspicious_word_count", 0) >= 1:
+        reasons.append(f"Multiple hyphens ({features['domain_hyphens']}) paired with sensitive keywords in hostname.")
     if features.get("suspicious_word_count", 0) >= 2:
         reasons.append("High concentration of credential/authentication keywords in URL.")
     if features.get("has_double_slash_in_path"):
         reasons.append("Double slash '//' detected inside URI path (open redirect evasion).")
-    if features.get("domain_entropy", 0) >= 3.8:
-        reasons.append(f"Elevated hostname Shannon entropy ({features['domain_entropy']} bits/char) suggesting randomized DGA hosting.")
+    if features.get("domain_entropy", 0) >= 4.1:
+        reasons.append(f"Elevated SLD Shannon entropy ({features['domain_entropy']} bits/char) suggesting randomized DGA hosting.")
     if not features.get("has_https"):
         reasons.append("Lacks HTTPS transport layer encryption (cleartext HTTP).")
     if features.get("url_length", 0) > 85:

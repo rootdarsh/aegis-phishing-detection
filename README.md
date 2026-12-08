@@ -1,7 +1,7 @@
 # 🛡️ AEGIS: Adaptive Evaluation & Guarded Intelligence System
 ### A 7-Layer Hybrid Machine Learning & Multi-Modal Framework for Real-Time Phishing Defense and Explainable Threat Assessment
 
-![Project Status](https://img.shields.io/badge/Status-v2.0%207--Layer%20Operational-brightgreen)
+![Project Status](https://img.shields.io/badge/Status-v2.1%207--Layer%20Operational-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-ASGI%20Backend-009688.svg)
 ![Chrome Extension](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-yellow.svg)
@@ -12,7 +12,7 @@
 ## 📌 Overview
 **AEGIS** is a proactive, real-time, explainable cybersecurity defense platform built as a Chrome Extension (Manifest V3), asynchronous FastAPI backend, and Streamlit Threat Intelligence Dashboard.
 
-Traditional browser defenses rely heavily on centralized blocklists that can lag **24–48 hours** behind disposable zero-day phishing domains, or fail completely against **QR code phishing ("Quishing")** and **visual favicon cloning**. AEGIS solves this by uniting a **Dual-Branch Hybrid ML Engine (28 lexical features + character n-grams)** with **live RDAP domain age, SSL/TLS inspection, redirect tracing, and Computer Vision favicon hashing (`dHash`)**—all backed by an **active pre-click Quarantine Shield** inside Chrome.
+Traditional browser defenses rely heavily on centralized blocklists that can lag **24–48 hours** behind disposable zero-day phishing domains, or fail completely against **QR code phishing ("Quishing")** and **visual favicon cloning**. AEGIS solves this by uniting a **2-Level Out-of-Fold Stacking Ensemble (`HistGradientBoosting + Random Forest + MLP + Multi-View Host/Path/Word TF-IDF` across 38 lexical features)** with **Context-Gated Brand Impersonation & Cloud Hosting Awareness (`pages.dev`, `github.io`, `vercel.app`, `netlify.app`)**, **live RDAP domain age, SSL/TLS inspection, redirect tracing, and Computer Vision favicon hashing (`dHash`)**—all backed by an **active pre-click Quarantine Shield** inside Chrome.
 
 ---
 
@@ -27,14 +27,14 @@ Traditional browser defenses rely heavily on centralized blocklists that can lag
          • Active Click Quarantine Modal + Live 7-Layer Audit (POST /scan, deep=True)
                           │
                           ▼
-             [ FastAPI Microservice (v2.0) ]
-              ├── Layer 1: Structural & Entropy Extractor (28 Lexical Features)
-              ├── Layer 2: Authority Whitelist & Brand Impersonation Hunter (Homoglyphs + Edit Dist)
-              ├── Layer 3: Hybrid ML Fusion (HistGradientBoosting + Char 2-5 N-Gram TF-IDF)
+             [ FastAPI Microservice (v2.1) ]
+              ├── Layer 1: Structural & Entropy Extractor (38 Lexical/Positional Features)
+              ├── Layer 2: Authority Whitelist & Context-Gated Brand Hunter (Cloud Suffix Aware)
+              ├── Layer 3: 2-Level OOF Stacking Ensemble (HGB + RF + MLP + Multi-View TF-IDF)
               ├── Layer 4: Per-URL Counterfactual Feature & N-Gram Explainability (XAI)
               ├── Layer 5: Live RDAP / WHOIS Domain Registration Age Lookup
               ├── Layer 6: Live SSL / TLS Certificate Chain & Issuer Audit
-              ├── Layer 7: Multi-Hop Redirect Unfurler, HTML Form Check & CV Favicon dHash
+              ├── Layer 7: Multi-Hop Redirect Unfurler, HTML Password Check & CV Favicon dHash
               ├── + Multi-Modal: OpenCV QR "Quishing" Decoder & Bait Message Analyzer
               └── + Threat Intel: Concurrent Lookalike Domain DNS Radar
                           │
@@ -63,17 +63,19 @@ Traditional browser defenses rely heavily on centralized blocklists that can lag
 
 ## 🔬 Real-World Dataset & Empirical Model Benchmarks
 
-Trained and evaluated on **12,029 deduplicated real-world URLs** (`6,015` legitimate + `6,014` phishing) curated from the HuggingFace `pirocheto/phishing-url` benchmark, live **OpenPhish** threat feeds, and **Tranco Top 1M** HTTPS domains (`80/20` stratified split: `9,623` train / `2,406` held-out test).
+Trained and evaluated on **25,108 deduplicated real-world URLs** (`12,927` legitimate + `12,181` phishing) curated from HuggingFace `pirocheto/phishing-url` (`11,429`), `faizann24` (`7,971` + `120` cloud legit), **Tranco Top 1M** (`2,800`), **PhiUSIIL** phishing (`2,196`), live **OpenPhish** feeds (`300`), and **GitHub** cloud-hosted legit URLs (`292`) (`80/20` stratified split: `20,086` train / `5,022` held-out test; `0.1361 ms/URL` feature extraction).
 
 | Model | Test Accuracy | Precision | Recall | F1-Score | Test ROC-AUC | 5-Fold CV AUC | Inference (ms/URL) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression (28 Lexical) | 81.13% | 85.63% | 74.81% | 79.86% | 0.8931 | 0.8811 | 0.0004 ms |
-| Extra Trees (28 Lexical) | 86.62% | 91.28% | 80.96% | 85.81% | 0.9460 | 0.9455 | 0.0396 ms |
-| HistGradientBoosting (28 Lexical) | 87.45% | — | — | 87.16% | 0.9499 | 0.9482 | 0.0065 ms |
-| Random Forest (28 Lexical) | 87.74% | — | — | 87.41% | 0.9482 | 0.9470 | 0.0363 ms |
-| **AEGIS Hybrid (HGB + Char N-Gram)** | **93.89%** | **94.90%** | **92.77%** | **93.82%** | **0.9812** | **0.9808** | **0.1429 ms** |
+| Logistic Regression (38 Lexical) | 77.50% | 80.20% | 71.18% | 75.42% | 0.8695 | — | 0.0005 ms |
+| Neural Network MLP (38 Lexical) | 87.30% | 88.62% | 84.69% | 86.61% | 0.9481 | — | 0.0013 ms |
+| Random Forest (38 Lexical) | 88.15% | 88.43% | 86.95% | 87.68% | 0.9546 | — | 0.0495 ms |
+| HistGradientBoosting (38 Lexical) | 88.85% | 89.64% | 87.07% | 88.34% | 0.9587 | — | 0.0055 ms |
+| Multi-View TF-IDF (Host+Path+Word) | 92.43% | 92.90% | 91.38% | 92.14% | 0.9810 | — | 0.1447 ms |
+| **AEGIS 2-Level Stacking Ensemble** | **95.10%** | **94.62%** | **95.32%** | **94.97%** | **0.9881** | **0.9855** | **0.1882 ms** |
 
-- **Top Predictive Lexical Features (Permutation Importance):** `count_slash`, `count_subdomains`, `path_length`, `longest_token_len`, `domain_length`, `domain_entropy` (Shannon entropy), `count_digits`, and `suspicious_word_count`.
+- **Held-Out Confusion Matrix (`5,022` Test URLs):** `[[2454, 132], [114, 2322]]` (`0.43` calibrated meta-learner threshold).
+- **Top Predictive Lexical Features (Permutation Importance):** `count_slash`, `path_length`, `longest_token_len`, `has_www`, `digit_ratio`, `has_https`, `count_dots`, and `suspicious_word_count`.
 
 ---
 

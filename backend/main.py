@@ -138,7 +138,10 @@ def analyze_url(url: str, deep: bool = False) -> dict:
         risk_score = int(round(ml_prob * 100))
 
     if impersonation.get("is_impersonation"):
-        risk_score = max(risk_score, 88)
+        if impersonation.get("high_confidence", True):
+            risk_score = max(risk_score, 88)
+        else:
+            risk_score = min(99, risk_score + impersonation.get("penalty", 20))
         reasons.insert(
             0,
             f"BRAND IMPERSONATION: {impersonation['technique']} targeting '{impersonation['spoofed_brand']}' (genuine: {impersonation['official_domain']}).",
@@ -170,7 +173,10 @@ def analyze_url(url: str, deep: bool = False) -> dict:
                 f_prob, _, _ = _score_ml_single(final_url, final_feats)
                 final_score = int(round(f_prob * 100))
                 if final_imp.get("is_impersonation"):
-                    final_score = max(final_score, 88)
+                    if final_imp.get("high_confidence", True):
+                        final_score = max(final_score, 88)
+                    else:
+                        final_score = min(99, final_score + final_imp.get("penalty", 20))
                     reasons.insert(
                         0,
                         f"REDIRECT TARGET SPOOFING: Final landing host '{final_domain}' impersonates '{final_imp['spoofed_brand']}'.",

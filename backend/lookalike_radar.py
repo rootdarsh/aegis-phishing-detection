@@ -15,7 +15,7 @@ from network_layers import inspect_ssl_certificate
 def generate_lookalike_candidates(target_domain: str) -> list[dict]:
     """Generate ~22 high-probability typosquatting and homoglyph domain permutations."""
     clean = target_domain.lower().strip().replace("https://", "").replace("http://", "").split("/")[0]
-    registrable, sld, tld, _ = extract_registrable_parts(clean)
+    registrable, sld, tld, _, _ = extract_registrable_parts(clean)
     if not sld or not tld:
         return []
 

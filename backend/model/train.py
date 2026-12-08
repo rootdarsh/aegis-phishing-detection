@@ -11,12 +11,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import requests
-from sklearn.ensemble import (
-    ExtraTreesClassifier,
-    HistGradientBoostingClassifier,
-    RandomForestClassifier,
-)
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
@@ -28,30 +23,27 @@ from sklearn.metrics import (
     roc_auc_score,
     roc_curve,
 )
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_test_split
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-# Add backend directory to sys.path cleanly
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.dirname(CURRENT_DIR)
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from feature_extractor import FEATURE_NAMES, extract_features_from_url  # noqa: E402
-from ml_model import HybridPhishingEnsemble  # noqa: E402
+from ml_model import HybridPhishingEnsemble, MultiViewUrlClassifier  # noqa: E402
 
 RAW_URLS_PATH = os.path.join(CURRENT_DIR, "raw_urls.csv")
 
 
 def fetch_real_dataset() -> pd.DataFrame:
-    """
-    Download and curate real-world phishing and legitimate URLs from:
-    1) Hannousse & Yahiouche benchmark (HuggingFace pirocheto/phishing-url)
-    2) OpenPhish live active feed
-    3) Tranco Top 1M domains (balanced HTTPS paths)
-    """
+    """Fetch balanced ~25k real-world URLs from HuggingFace, OpenPhish, PhiUSIIL, Tranco, and faizann24."""
+    random.seed(42)
     print("[1/6] Downloading real-world URL datasets...")
+
     r_tr = requests.get(
         "https://huggingface.co/api/datasets/pirocheto/phishing-url/parquet/default/train/0.parquet",
         timeout=30,
@@ -60,30 +52,108 @@ def fetch_real_dataset() -> pd.DataFrame:
         "https://huggingface.co/api/datasets/pirocheto/phishing-url/parquet/default/test/0.parquet",
         timeout=30,
     )
-    df_tr = pd.read_parquet(io.BytesIO(r_tr.content))[["url", "status"]].copy()
-    df_te = pd.read_parquet(io.BytesIO(r_te.content))[["url", "status"]].copy()
-    df_hf = pd.concat([df_tr, df_te], ignore_index=True)
+    df_hf = pd.concat([
+        pd.read_parquet(io.BytesIO(r_tr.content))[["url", "status"]],
+        pd.read_parquet(io.BytesIO(r_te.content))[["url", "status"]],
+    ], ignore_index=True)
     df_hf["label"] = (df_hf["status"] == "phishing").astype(int)
     df_hf["source"] = "huggingface_pirocheto"
+    df_hf = df_hf[["url", "label", "source"]]
 
     r_op = requests.get("https://openphish.com/feed.txt", timeout=15)
     op_urls = [u.strip() for u in r_op.text.splitlines() if u.strip().startswith("http")]
     df_op = pd.DataFrame({"url": op_urls, "label": 1, "source": "openphish_live"})
 
+    r_phi = requests.get(
+        "https://raw.githubusercontent.com/elaaatif/DATA-MINING-PhiUSIIL-Phishing-URL/main/PhiUSIIL_Phishing_URL_Dataset.csv",
+        timeout=45,
+    )
+    phi_df = pd.read_csv(io.BytesIO(r_phi.content), usecols=["URL", "label"])
+    phi_phish = phi_df[phi_df["label"] == 0].copy()
+    cloud_mask = phi_phish["URL"].str.contains(
+        r"pages\.dev|github\.io|vercel\.app|netlify\.app|workers\.dev|firebaseapp\.com|blogspot\.com",
+        case=False,
+        na=False,
+    )
+    phi_sel = pd.concat([
+        phi_phish[cloud_mask].sample(n=min(250, cloud_mask.sum()), random_state=42),
+        phi_phish[~cloud_mask].sample(n=1950, random_state=42),
+    ], ignore_index=True)
+    df_phi = pd.DataFrame({"url": phi_sel["URL"].tolist(), "label": 1, "source": "phiusiil_phishing"})
+
+    # Collect genuine public cloud-hosted sites (GitHub Pages, Cloudflare Pages, Vercel, Netlify)
+    legit_cloud_urls = set()
+    gh_queries = [
+        ("github-pages", "github.io", 1),
+        ("github-pages", "github.io", 2),
+        ("cloudflare-pages", "pages.dev", 1),
+        ("cloudflare-pages", "pages.dev", 2),
+        ("vercel", "vercel.app", 1),
+        ("vercel", "vercel.app", 2),
+        ("netlify", "netlify.app", 1),
+        ("netlify", "netlify.app", 2),
+    ]
+    for topic, suf, page in gh_queries:
+        try:
+            gr = requests.get(
+                f"https://api.github.com/search/repositories?q=topic:{topic}+stars:>3&per_page=100&page={page}",
+                timeout=10,
+                headers={"Accept": "application/vnd.github+json"},
+            )
+            if gr.status_code == 200:
+                for it in gr.json().get("items", []):
+                    hp = (it.get("homepage") or "").strip()
+                    if suf in hp.lower() and hp.startswith(("http://", "https://")):
+                        legit_cloud_urls.add(hp)
+                    elif topic == "github-pages" and it.get("has_pages"):
+                        owner = (it.get("owner") or {}).get("login", "").lower()
+                        name = it.get("name", "")
+                        if owner and name:
+                            legit_cloud_urls.add(f"https://{owner}.github.io/{name}/")
+        except Exception:
+            pass
+    df_cloud_legit = pd.DataFrame({"url": sorted(legit_cloud_urls), "label": 0, "source": "github_cloud_legit"})
+    print(f"       Collected {len(df_cloud_legit)} genuine cloud-hosted legitimate URLs.")
+
     r_tranco = requests.get("https://tranco-list.eu/top-1m.csv.zip", timeout=30)
     z = zipfile.ZipFile(io.BytesIO(r_tranco.content))
-    tranco_csv = z.namelist()[0]
-    tranco_df = pd.read_csv(z.open(tranco_csv), header=None, names=["rank", "domain"], nrows=1500)
-    random.seed(42)
-    benign_domains = tranco_df["domain"].sample(n=len(op_urls), random_state=42).tolist()
-    benign_paths = [
-        "", "/", "/about", "/login", "/docs", "/search?q=overview",
-        "/products", "/pricing", "/support", "/blog"
+    tdf = pd.read_csv(z.open(z.namelist()[0]), header=None, names=["rank", "domain"])
+    edu_dev = (
+        tdf[tdf["domain"].str.endswith((".edu", ".dev", ".org", ".io", ".co.uk", ".in"))]
+        .head(10000)["domain"]
+        .sample(n=1200, random_state=42)
+        .tolist()
+    )
+    top_doms = tdf.head(15000)["domain"].sample(n=1600, random_state=42).tolist()
+    benign_paths = ["", "/", "/about", "/docs", "/docs/getting-started", "/search?q=overview", "/pricing", "/blog", "/contact", "/products"]
+    tranco_urls = [
+        f"{'https://www.' if random.random() < 0.35 else 'https://'}{d}{random.choice(benign_paths)}"
+        for d in edu_dev + top_doms
     ]
-    tranco_urls = [f"https://{d}{random.choice(benign_paths)}" for d in benign_domains]
-    df_tranco = pd.DataFrame({"url": tranco_urls, "label": 0, "source": "tranco_top1m"})
+    df_tranco = pd.DataFrame({"url": tranco_urls, "label": 0, "source": "tranco_top1m_modern"})
 
-    combined = pd.concat([df_hf[["url", "label", "source"]], df_op, df_tranco], ignore_index=True)
+    r_fz = requests.get(
+        "https://raw.githubusercontent.com/faizann24/Using-machine-learning-to-detect-malicious-URLs/master/data/data.csv",
+        timeout=30,
+    )
+    fz_df = pd.read_csv(io.BytesIO(r_fz.content)).dropna()
+    fz_good = fz_df[fz_df["label"] == "good"].sample(n=4000, random_state=42)["url"].tolist()
+    fz_bad = fz_df[fz_df["label"] == "bad"].sample(n=4000, random_state=42)["url"].tolist()
+
+    def _norm(u: str) -> str:
+        s = str(u).strip()
+        return s if s.startswith(("http://", "https://")) else (("https://" if random.random() < 0.5 else "http://") + s)
+
+    df_fz = pd.concat([
+        pd.DataFrame({"url": [_norm(u) for u in fz_good], "label": 0, "source": "faizann24_real"}),
+        pd.DataFrame({"url": [_norm(u) for u in fz_bad], "label": 1, "source": "faizann24_real"}),
+    ], ignore_index=True)
+
+    # Also add 120 legitimate blogspot/cloud URLs from faizann24 so shared-cloud legit matches phish count
+    fz_cloud_good = fz_df[(fz_df["label"] == "good") & (fz_df["url"].str.contains(r"blogspot\.com|wordpress\.com", case=False, na=False))].sample(n=120, random_state=42)["url"].tolist()
+    df_fz_cloud = pd.DataFrame({"url": [_norm(u) for u in fz_cloud_good], "label": 0, "source": "faizann24_cloud_legit"})
+
+    combined = pd.concat([df_hf, df_op, df_phi, df_cloud_legit, df_fz_cloud, df_tranco, df_fz], ignore_index=True)
     combined["url"] = combined["url"].astype(str).str.strip()
     combined = combined.drop_duplicates(subset=["url"]).reset_index(drop=True)
     combined.to_csv(RAW_URLS_PATH, index=False)
@@ -97,8 +167,17 @@ def load_or_fetch_dataset(refresh: bool = False) -> pd.DataFrame:
     return fetch_real_dataset()
 
 
-def evaluate_predictions(name: str, y_true: np.ndarray, y_prob: np.ndarray, inf_ms: float, train_sec: float, cv_mean: float = None, cv_std: float = None) -> dict:
-    y_pred = (y_prob >= 0.5).astype(int)
+def evaluate_predictions(
+    name: str,
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    inf_ms: float,
+    train_sec: float,
+    threshold: float = 0.5,
+    cv_mean: float | None = None,
+    cv_std: float | None = None,
+) -> dict:
+    y_pred = (y_prob >= threshold).astype(int)
     return {
         "model_name": name,
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
@@ -123,7 +202,7 @@ def train_and_evaluate(refresh: bool = False):
     labels = raw_df["label"].astype(int).tolist()
     sources = raw_df["source"].value_counts().to_dict() if "source" in raw_df.columns else {}
 
-    print(f"[2/6] Extracting {len(FEATURE_NAMES)} lexical features for {len(urls)} real URLs...")
+    print(f"[2/6] Extracting {len(FEATURE_NAMES)} lexical & positional features for {len(urls)} real URLs...")
     t_ext_start = time.perf_counter()
     feature_rows = [[f[name] for name in FEATURE_NAMES] for f in (extract_features_from_url(u) for u in urls)]
     extract_ms_per_url = ((time.perf_counter() - t_ext_start) * 1000.0) / max(len(urls), 1)
@@ -132,7 +211,6 @@ def train_and_evaluate(refresh: bool = False):
     y = np.array(labels, dtype=np.int64)
     url_arr = np.array(urls, dtype=object)
 
-    # Save structured feature matrix
     df = pd.DataFrame(X, columns=FEATURE_NAMES)
     df["url"] = urls
     df["label"] = y
@@ -142,146 +220,185 @@ def train_and_evaluate(refresh: bool = False):
     df.to_csv(dataset_path, index=False)
     print(f"       Saved feature matrix {df.shape} ({extract_ms_per_url:.3f} ms/URL)")
 
-    # Stratified 80/20 split by index so both feature matrix & raw URLs stay aligned
     idx_all = np.arange(len(df))
     idx_train, idx_test = train_test_split(idx_all, test_size=0.20, random_state=42, stratify=y)
     X_train, X_test = X[idx_train], X[idx_test]
     y_train, y_test = y[idx_train], y[idx_test]
     urls_train, urls_test = url_arr[idx_train].tolist(), url_arr[idx_test].tolist()
 
-    # Median feature values of legitimate training URLs for counterfactual explainability
     legit_mask = y_train == 0
     legit_medians = {
         name: round(float(np.median(X_train[legit_mask, idx])), 4)
         for idx, name in enumerate(FEATURE_NAMES)
     }
 
-    print(f"[3/6] Benchmarking 5 ML architectures on {len(X_train)} train / {len(X_test)} test samples...")
+    print(f"[3/6] Generating 5-Fold Out-of-Fold base predictions on {len(X_train)} training samples...")
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     comparison_results = []
 
-    tabular_models = {
-        "Logistic Regression (Lexical)": Pipeline([
-            ("scaler", StandardScaler()),
-            ("clf", LogisticRegression(max_iter=1000, C=1.0, random_state=42)),
-        ]),
-        "Extra Trees (Lexical)": ExtraTreesClassifier(
-            n_estimators=200, max_depth=24, min_samples_split=4, random_state=42, n_jobs=1
-        ),
-        "Random Forest (Lexical)": RandomForestClassifier(
-            n_estimators=200, max_depth=22, min_samples_split=4, min_samples_leaf=2, random_state=42, n_jobs=1
-        ),
-        "HistGradientBoosting (Lexical)": HistGradientBoostingClassifier(
-            max_iter=300, max_depth=10, learning_rate=0.07, l2_regularization=1.0, random_state=42
-        ),
-    }
+    hgb_def = lambda: HistGradientBoostingClassifier(
+        max_iter=350, max_depth=12, learning_rate=0.06, l2_regularization=1.0, random_state=42
+    )
+    rf_def = lambda: RandomForestClassifier(
+        n_estimators=220, max_depth=24, min_samples_split=4, min_samples_leaf=2, random_state=42, n_jobs=1
+    )
+    mlp_def = lambda: Pipeline([
+        ("scaler", StandardScaler()),
+        ("mlp", MLPClassifier(hidden_layer_sizes=(128, 64), max_iter=80, early_stopping=True, random_state=42)),
+    ])
+    lr_lex_def = lambda: Pipeline([
+        ("scaler", StandardScaler()),
+        ("clf", LogisticRegression(max_iter=1000, C=1.0, random_state=42)),
+    ])
 
-    fitted_tabular = {}
-    for name, clf in tabular_models.items():
-        t0 = time.perf_counter()
-        cv_auc = cross_val_score(clf, X_train, y_train, cv=cv, scoring="roc_auc", n_jobs=1)
-        clf.fit(X_train, y_train)
-        train_sec = time.perf_counter() - t0
+    # Baseline Logistic Regression (38 lexical) for comparison table
+    t_lr = time.perf_counter()
+    oof_lr = cross_val_predict(lr_lex_def(), X_train, y_train, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
+    lr_model = lr_lex_def().fit(X_train, y_train)
+    lr_train_s = time.perf_counter() - t_lr
+    t_inf = time.perf_counter()
+    p_lr_test = lr_model.predict_proba(X_test)[:, 1]
+    lr_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
+    comparison_results.append(
+        evaluate_predictions("Logistic Regression (38 Lexical)", y_test, p_lr_test, lr_inf_ms, lr_train_s, 0.5, roc_auc_score(y_train, oof_lr), 0.0)
+    )
 
-        t_inf = time.perf_counter()
-        probs = clf.predict_proba(X_test)[:, 1]
-        inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
+    # Stacking Base Model 1: HistGradientBoosting
+    t_h = time.perf_counter()
+    oof_hgb = cross_val_predict(hgb_def(), X_train, y_train, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
+    hgb_model = hgb_def().fit(X_train, y_train)
+    h_train_s = time.perf_counter() - t_h
+    t_inf = time.perf_counter()
+    p_hgb_test = hgb_model.predict_proba(X_test)[:, 1]
+    h_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
+    comparison_results.append(
+        evaluate_predictions("HistGradientBoosting (38 Lexical)", y_test, p_hgb_test, h_inf_ms, h_train_s, 0.5, roc_auc_score(y_train, oof_hgb), 0.0)
+    )
 
-        entry = evaluate_predictions(name, y_test, probs, inf_ms, train_sec, cv_auc.mean(), cv_auc.std())
-        comparison_results.append(entry)
-        fitted_tabular[name] = clf
-        print(
-            f"  - {name:30s} | Acc: {entry['accuracy']*100:6.2f}% | F1: {entry['f1_score']*100:6.2f}% | "
-            f"AUC: {entry['roc_auc']:.4f} | CV: {entry['cv_roc_auc_mean']:.4f} | Inf: {inf_ms:.4f} ms/URL"
-        )
+    # Stacking Base Model 2: Random Forest
+    t_r = time.perf_counter()
+    oof_rf = cross_val_predict(rf_def(), X_train, y_train, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
+    rf_model = rf_def().fit(X_train, y_train)
+    r_train_s = time.perf_counter() - t_r
+    t_inf = time.perf_counter()
+    p_rf_test = rf_model.predict_proba(X_test)[:, 1]
+    r_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
+    comparison_results.append(
+        evaluate_predictions("Random Forest (38 Lexical)", y_test, p_rf_test, r_inf_ms, r_train_s, 0.5, roc_auc_score(y_train, oof_rf), 0.0)
+    )
 
-    # Branch B: Character N-Gram TF-IDF + LogisticRegression
-    t0_ng = time.perf_counter()
-    # 5-fold CV AUC for Hybrid Ensemble
-    cv_hybrid_aucs = []
+    # Stacking Base Model 3: Neural Network MLP
+    t_m = time.perf_counter()
+    oof_mlp = cross_val_predict(mlp_def(), X_train, y_train, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
+    mlp_model = mlp_def().fit(X_train, y_train)
+    m_train_s = time.perf_counter() - t_m
+    t_inf = time.perf_counter()
+    p_mlp_test = mlp_model.predict_proba(X_test)[:, 1]
+    m_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
+    comparison_results.append(
+        evaluate_predictions("Neural Network MLP (38 Lexical)", y_test, p_mlp_test, m_inf_ms, m_train_s, 0.5, roc_auc_score(y_train, oof_mlp), 0.0)
+    )
+
+    # Stacking Base Model 4: Multi-View Host + Path + Word TF-IDF
+    t_n = time.perf_counter()
+    oof_nlp = np.zeros(len(X_train), dtype=np.float64)
     for fold_tr, fold_val in cv.split(X_train, y_train):
-        u_ftr = [urls_train[i] for i in fold_tr]
-        u_fval = [urls_train[i] for i in fold_val]
-        f_vec = TfidfVectorizer(analyzer="char", ngram_range=(2, 5), max_features=8000, sublinear_tf=True)
-        f_ng = LogisticRegression(max_iter=1000, C=4.0, random_state=42)
-        f_ng.fit(f_vec.fit_transform(u_ftr), y_train[fold_tr])
+        mv_fold = MultiViewUrlClassifier(c_reg=1.8)
+        mv_fold.fit([urls_train[i] for i in fold_tr], y_train[fold_tr])
+        oof_nlp[fold_val] = mv_fold.predict_proba([urls_train[i] for i in fold_val])[:, 1]
+    nlp_model = MultiViewUrlClassifier(c_reg=1.8).fit(urls_train, y_train)
+    n_train_s = time.perf_counter() - t_n
+    t_inf = time.perf_counter()
+    p_nlp_test = nlp_model.predict_proba(urls_test)[:, 1]
+    n_inf_ms = ((time.perf_counter() - t_inf) * 1000.0) / len(X_test)
+    comparison_results.append(
+        evaluate_predictions("Multi-View TF-IDF (Host+Path+Word)", y_test, p_nlp_test, n_inf_ms, n_train_s, 0.5, roc_auc_score(y_train, oof_nlp), 0.0)
+    )
 
-        f_hgb = HistGradientBoostingClassifier(
-            max_iter=300, max_depth=10, learning_rate=0.07, l2_regularization=1.0, random_state=42
-        )
-        f_hgb.fit(X_train[fold_tr], y_train[fold_tr])
+    # Level-2 Stacking Meta-Learner trained purely on honest OOF probabilities
+    t_meta = time.perf_counter()
+    oof_stack_matrix = np.column_stack([oof_hgb, oof_rf, oof_mlp, oof_nlp])
+    meta_model = LogisticRegression(C=1.0, max_iter=1000, random_state=42)
+    meta_cv_probs = cross_val_predict(meta_model, oof_stack_matrix, y_train, cv=cv, method="predict_proba")[:, 1]
+    meta_model.fit(oof_stack_matrix, y_train)
 
-        p_fold = 0.55 * f_ng.predict_proba(f_vec.transform(u_fval))[:, 1] + 0.45 * f_hgb.predict_proba(X_train[fold_val])[:, 1]
-        cv_hybrid_aucs.append(roc_auc_score(y_train[fold_val], p_fold))
-
-    ngram_vectorizer = TfidfVectorizer(analyzer="char", ngram_range=(2, 5), max_features=8000, sublinear_tf=True)
-    X_tfidf_train = ngram_vectorizer.fit_transform(urls_train)
-    ngram_clf = LogisticRegression(max_iter=1000, C=4.0, random_state=42)
-    ngram_clf.fit(X_tfidf_train, y_train)
+    # Calibrate classification threshold on OOF meta-probabilities for peak F1 balance
+    candidate_thrs = np.linspace(0.38, 0.62, 25)
+    best_thr = max(candidate_thrs, key=lambda t: f1_score(y_train, (meta_cv_probs >= t).astype(int)))
 
     champion = HybridPhishingEnsemble(
-        lexical_model=fitted_tabular["HistGradientBoosting (Lexical)"],
-        ngram_vectorizer=ngram_vectorizer,
-        ngram_model=ngram_clf,
+        hgb_model=hgb_model,
+        rf_model=rf_model,
+        mlp_model=mlp_model,
+        multiview_nlp=nlp_model,
+        meta_model=meta_model,
         feature_names=FEATURE_NAMES,
         legit_medians=legit_medians,
-        ngram_weight=0.55,
+        optimal_threshold=float(best_thr),
     )
-    hybrid_train_sec = time.perf_counter() - t0_ng
+    stack_train_s = h_train_s + r_train_s + m_train_s + n_train_s + (time.perf_counter() - t_meta)
 
-    t_inf_h = time.perf_counter()
-    hybrid_probs, _, _ = champion.predict_proba_components(urls_test, X_test)
-    hybrid_inf_ms = ((time.perf_counter() - t_inf_h) * 1000.0) / len(X_test)
+    t_inf_s = time.perf_counter()
+    p_stack_test, _, _ = champion.predict_proba_components(urls_test, X_test)
+    stack_inf_ms = ((time.perf_counter() - t_inf_s) * 1000.0) / len(X_test)
 
-    hybrid_entry = evaluate_predictions(
-        "AEGIS Hybrid (HGB + Char N-Gram)",
+    fold_aucs = [
+        roc_auc_score(y_train[val_idx], meta_cv_probs[val_idx])
+        for _, val_idx in cv.split(X_train, y_train)
+    ]
+    stack_entry = evaluate_predictions(
+        "AEGIS 2-Level Stacking Ensemble",
         y_test,
-        hybrid_probs,
-        hybrid_inf_ms,
-        hybrid_train_sec,
-        float(np.mean(cv_hybrid_aucs)),
-        float(np.std(cv_hybrid_aucs)),
+        p_stack_test,
+        stack_inf_ms,
+        stack_train_s,
+        threshold=float(best_thr),
+        cv_mean=float(np.mean(fold_aucs)),
+        cv_std=float(np.std(fold_aucs)),
     )
-    comparison_results.append(hybrid_entry)
-    print(
-        f"  - {hybrid_entry['model_name']:30s} | Acc: {hybrid_entry['accuracy']*100:6.2f}% | "
-        f"F1: {hybrid_entry['f1_score']*100:6.2f}% | AUC: {hybrid_entry['roc_auc']:.4f} | "
-        f"CV: {hybrid_entry['cv_roc_auc_mean']:.4f} | Inf: {hybrid_inf_ms:.4f} ms/URL"
-    )
+    comparison_results.append(stack_entry)
 
-    # Sort leaderboard descending by ROC-AUC
     comparison_results.sort(key=lambda r: (r["roc_auc"], r["f1_score"]), reverse=True)
+    for row in comparison_results:
+        print(
+            f"  - {row['model_name']:35s} | Acc: {row['accuracy']*100:6.2f}% | Prec: {row['precision']*100:6.2f}% | "
+            f"Rec: {row['recall']*100:6.2f}% | F1: {row['f1_score']*100:6.2f}% | AUC: {row['roc_auc']:.4f} | Inf: {row['inference_ms_per_url']:.4f} ms"
+        )
+
     best_meta = comparison_results[0]
+    print(f"\n[4/6] Champion Model: {best_meta['model_name']} (Threshold={best_thr:.2f}, Meta Weights={np.round(meta_model.coef_[0], 3).tolist()})")
 
-    print(f"\n[4/6] Champion Model: {best_meta['model_name']} (Acc={best_meta['accuracy']*100:.2f}%, ROC-AUC={best_meta['roc_auc']})")
-
-    # ROC Curve coordinates
-    fpr, tpr, _ = roc_curve(y_test, hybrid_probs)
+    fpr, tpr, _ = roc_curve(y_test, p_stack_test)
     idx_points = np.linspace(0, len(fpr) - 1, min(30, len(fpr)), dtype=int)
     roc_points = [{"fpr": round(float(fpr[i]), 4), "tpr": round(float(tpr[i]), 4)} for i in idx_points]
 
-    # Global Permutation Importance on the lexical GBDT branch
     print("[5/6] Computing permutation feature importances on held-out test set...")
     perm = permutation_importance(
-        fitted_tabular["HistGradientBoosting (Lexical)"],
-        X_test,
-        y_test,
-        n_repeats=5,
-        random_state=42,
-        scoring="roc_auc",
-        n_jobs=1,
+        hgb_model, X_test, y_test, n_repeats=5, random_state=42, scoring="roc_auc", n_jobs=1
     )
     raw_imp = np.maximum(perm.importances_mean, 0.0)
     if raw_imp.sum() > 0:
         raw_imp = raw_imp / raw_imp.sum()
-    importances = dict(zip(FEATURE_NAMES, [round(float(v), 4) for v in raw_imp]))
-    sorted_features = dict(sorted(importances.items(), key=lambda item: item[1], reverse=True))
+    sorted_features = dict(
+        sorted(
+            zip(FEATURE_NAMES, [round(float(v), 4) for v in raw_imp]),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+    )
 
     https_legit = round(float((raw_df[raw_df["label"] == 0]["url"].str.startswith("https://")).mean()), 4)
     https_phish = round(float((raw_df[raw_df["label"] == 1]["url"].str.startswith("https://")).mean()), 4)
 
     metrics = {
         "model_type": best_meta["model_name"],
+        "optimal_threshold": round(float(best_thr), 4),
+        "meta_weights": {
+            "HistGradientBoosting": round(float(meta_model.coef_[0][0]), 4),
+            "RandomForest": round(float(meta_model.coef_[0][1]), 4),
+            "MLPNeuralNet": round(float(meta_model.coef_[0][2]), 4),
+            "MultiViewTFIDF": round(float(meta_model.coef_[0][3]), 4),
+        },
         "dataset": {
             "total_samples": len(df),
             "train_samples": int(len(X_train)),
@@ -315,11 +432,11 @@ def train_and_evaluate(refresh: bool = False):
 
     model_path = os.path.join(CURRENT_DIR, "aegis_model.pkl")
     joblib.dump(champion, model_path)
-    print(f"[6/6] Saved champion ensemble to {model_path} and metrics to {metrics_path}")
+    print(f"[6/6] Saved stacking champion to {model_path} and metrics to {metrics_path}")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Train and benchmark AEGIS ML models on real URLs.")
+    parser = argparse.ArgumentParser(description="Train and benchmark AEGIS 2-Level Stacking ML Ensemble.")
     parser.add_argument("--refresh", action="store_true", help="Re-download fresh datasets from online sources.")
     args = parser.parse_args()
     train_and_evaluate(refresh=args.refresh)

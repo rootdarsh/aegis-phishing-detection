@@ -168,8 +168,8 @@ def analyze_message_bait(text: str, url_analyzer_fn, deep: bool = True) -> dict:
         if vis_url_match and href_clean.lower().startswith(("http://", "https://")):
             vis_host = vis_url_match.group(1).lower()
             href_host = urllib.parse.urlparse(href_clean).netloc.split(":")[0].lower()
-            vis_reg, _, _, _ = extract_registrable_parts(vis_host)
-            href_reg, _, _, _ = extract_registrable_parts(href_host)
+            vis_reg = extract_registrable_parts(vis_host)[0]
+            href_reg = extract_registrable_parts(href_host)[0]
             if vis_reg and href_reg and vis_reg != href_reg:
                 social_penalty += 30
                 anchor_spoofs.append({

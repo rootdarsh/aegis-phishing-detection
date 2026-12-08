@@ -65,13 +65,26 @@ def inspect_domain_rdap(domain: str) -> dict:
     Layer 5: Queries public RDAP bootstrap (rdap.org) to determine domain age
     and registrar details. Newly registered domains (<30d) carry high phishing risk.
     """
-    registrable, _, _, _ = extract_registrable_parts(domain)
+    registrable, _, _, _, is_shared_cloud = extract_registrable_parts(domain)
     if not registrable or IP_PATTERN.match(domain) or _is_non_routable_host(domain):
         return {
             "layer": "Layer 5: RDAP/WHOIS Domain Age",
             "status": "skipped",
             "reason": "Raw IP or non-routable host; RDAP domain lookup not applicable.",
             "risk_delta": 0,
+        }
+    if is_shared_cloud:
+        return {
+            "layer": "Layer 5: RDAP/WHOIS Domain Age",
+            "registrable_domain": registrable,
+            "status": "shared_cloud_host",
+            "domain_age_days": None,
+            "created_date": None,
+            "registrar": "Multi-Tenant Cloud Platform",
+            "risk_delta": 0,
+            "signals": [
+                f"Layer 5 (RDAP): Hosted on multi-tenant platform ({registrable}); parent domain age is not treated as site trust."
+            ],
         }
 
     cached = _cache_get(f"rdap:{registrable}")
@@ -312,8 +325,8 @@ def inspect_redirects_and_page(url: str, max_hops: int = 5) -> dict:
 
         result["final_url"] = current_url
         final_host = urllib.parse.urlparse(current_url).netloc.split(":")[0].lower()
-        init_reg, _, _, _ = extract_registrable_parts(initial_host)
-        final_reg, _, _, _ = extract_registrable_parts(final_host)
+        init_reg, _, _, _, _ = extract_registrable_parts(initial_host)
+        final_reg, _, _, _, _ = extract_registrable_parts(final_host)
 
         if init_reg != final_reg and result["hop_count"] > 0:
             result["cross_domain_redirect"] = True
@@ -340,7 +353,7 @@ def inspect_redirects_and_page(url: str, max_hops: int = 5) -> dict:
                 for action_match in re.finditer(r'<form[^>]+action=["\']([^"\']+)["\']', html_text, re.IGNORECASE):
                     action_url = urllib.parse.urljoin(current_url, action_match.group(1))
                     action_host = urllib.parse.urlparse(action_url).netloc.split(":")[0].lower()
-                    act_reg, _, _, _ = extract_registrable_parts(action_host)
+                    act_reg, _, _, _, _ = extract_registrable_parts(action_host)
                     if action_host and act_reg != final_reg and result["has_password_form"]:
                         result["external_form_action"] = True
                         result["risk_delta"] += 22
@@ -348,6 +361,17 @@ def inspect_redirects_and_page(url: str, max_hops: int = 5) -> dict:
                             f"Layer 7 (DOM Sandbox): Credential password form submits to external domain '{action_host}'."
                         )
                         break
+
+                if result["has_password_form"] and not result["external_form_action"]:
+                    result["signals"].append(
+                        "Layer 7 (DOM Sandbox): Live page contains an active password input form."
+                    )
+                elif not result["has_password_form"]:
+                    # Non-credential informational page reduces false-positive risk
+                    result["risk_delta"] -= 8
+                    result["signals"].append(
+                        "Layer 7 (DOM Sandbox): Informational page with no credential/password harvesting form detected."
+                    )
 
                 # Layer 7 Computer Vision: Perceptual dHash favicon brand clone check
                 vision_res = inspect_favicon_visual_clone(current_url, html_text)
